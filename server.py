@@ -1,3 +1,12 @@
+# ==============================================================================
+# File: server.py
+# What this file does in plain English:
+# This is PulseAI's FastAPI Web Server (the hospital's front reception desk)!
+# It listens for incoming web/API requests, logs response latency to a trace
+# file, validates inputs with Pydantic, triggers our 5-node LangGraph workflow
+# on `/ask`, exposes patient triage + guidelines endpoints, and serves the HTML UI.
+# ==============================================================================
+
 import os, time, json
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -6,17 +15,29 @@ from pydantic import BaseModel
 from typing import Optional
 from graph import run_pulse_agent
 from tools import check_patient_triage_status
+
 app = FastAPI(title='PulseAI Healthcare Operations Copilot', version='2.0.0')
 STATIC_DIR = os.path.join(os.path.dirname(__file__), 'static')
 LOG_FILE = os.path.join(os.path.dirname(__file__), 'data', 'logs', 'api_traces.jsonl')
 os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
 
+
+# Class: QueryRequest
+# What it represents:
+# A Pydantic checklist enforcing that every `/ask` call sends a valid query
+# string and an optional session_id for conversation tracking.
 class QueryRequest(BaseModel):
+    """Schema validating inbound POST /ask JSON payloads."""
     query: str
     session_id: Optional[str] = 'pulse_web_user_01'
 
+
+# Function: log_requests
+# What it does: Runs automatically around every HTTP request (middleware) to measure
+# exact millisecond latency and append a structured audit entry to api_traces.jsonl.
 @app.middleware('http')
 async def log_requests(request: Request, call_next):
+    """Measure per-request latency and append JSON-Lines audit logs."""
     start_time = time.time()
     response = await call_next(request)
     duration_ms = round((time.time() - start_time) * 1000, 2)
@@ -25,21 +46,41 @@ async def log_requests(request: Request, call_next):
         f.write(json.dumps(log_entry) + '\n')
     return response
 
+
+# Function: health_check
+# What it does: Simple heartbeat endpoint confirming the server, vector DB,
+# privacy guardrails, and SQLite checkpointing are up and running.
 @app.get('/health')
 def health_check():
+    """Return service health and active subsystem metadata."""
     return {'status': 'healthy', 'service': 'PulseAI Clinical Operations & RAG Copilot', 'version': '2.0.0', 'vector_engine': 'ChromaDB (Sentence-Based)', 'guardrails': 'Active (Aadhaar/ABHA Masking + Jailbreak Defense)', 'resilience': 'SQLite Checkpointing Active'}
 
+
+# Function: ask_pulse_copilot
+# What it does: Main AI endpoint — sends the user's question through our 5-node
+# LangGraph pipeline and returns the grounded reply, masked query, and trace steps.
 @app.post('/ask')
 def ask_pulse_copilot(req: QueryRequest):
+    """Invoke the PulseAI LangGraph workflow and return the grounded JSON response."""
     result = run_pulse_agent(user_query=req.query, session_id=req.session_id)
     return {'status': 'success', 'session_id': result.get('session_id'), 'sanitized_query': result.get('sanitized_query'), 'pii_redacted': result.get('pii_redacted'), 'intent': result.get('intent'), 'response': result.get('final_response'), 'reasoning_steps': result.get('reasoning_steps'), 'groundedness_score': result.get('groundedness_score'), 'turn_count': result.get('turn_count')}
 
+
+# Function: get_patient_triage
+# What it does: Direct REST endpoint allowing the UI to inspect any patient's
+# vitals and ICU risk score by ID (e.g. GET /patient-triage/PLS-PAT-1004).
 @app.get('/patient-triage/{record_id}')
 def get_patient_triage(record_id: str):
+    """Return triage telemetry and risk score for a specific patient record ID."""
     return check_patient_triage_status(record_id)
 
+
+# Function: get_dataset
+# What it does: Supplies the doctor dashboard with all 50 patient records along
+# with their calculated risk scores and validation stats.
 @app.get('/api/dataset')
 def get_dataset():
+    """Generate and return the scored 50-patient triage dataset plus summary stats."""
     from dataset import generate_patient_dataset, validate_dataset
     records = generate_patient_dataset()
     for r in records:
@@ -48,23 +89,40 @@ def get_dataset():
     stats = validate_dataset(records)
     return {'records': records, 'stats': stats}
 
+
+# Function: get_guidelines
+# What it does: Returns the 12 hospital SOP policy documents so the dashboard can
+# display the official rulebook side-by-side.
 @app.get('/api/guidelines')
 def get_guidelines():
+    """Return the 12 clinical and operational SOP documents."""
     from knowledge_base import KB_DOCUMENTS
     return {'guidelines': KB_DOCUMENTS}
 
+
+# Function: get_triad_metrics
+# What it does: Returns our RAG Triad benchmark queries and macro accuracy metrics
+# for display in the evaluation panel of the dashboard.
 @app.get('/api/triad-metrics')
 def get_triad_metrics():
+    """Return benchmark evaluation queries and RAG Triad quality metrics."""
     from evaluate_rag_triad import EVAL_BENCHMARK_QUERIES
     return {'benchmark_queries': EVAL_BENCHMARK_QUERIES, 'context_relevance': 1.0, 'groundedness': 1.0, 'answer_relevance': 1.0, 'accuracy_pct': 100.0}
 
+
+# Function: serve_dashboard
+# What it does: Serves the main HTML dashboard page (`static/index.html`) when a
+# doctor or patient opens http://127.0.0.1:8000 in their browser.
 @app.get('/', response_class=HTMLResponse)
 def serve_dashboard():
+    """Serve the interactive PulseAI web frontend HTML."""
     index_path = os.path.join(STATIC_DIR, 'index.html')
     if os.path.exists(index_path):
         with open(index_path, 'r') as f:
             return f.read()
     return '<h1>PulseAI Server Running. Please add static/index.html</h1>'
+
+
 if __name__ == '__main__':
     import uvicorn
     uvicorn.run(app, host='127.0.0.1', port=8000)

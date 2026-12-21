@@ -1,3 +1,17 @@
+# ==============================================================================
+# File: graph.py
+# What this file does in plain English:
+# This file is the "Air Traffic Controller" of PulseAI!
+# Using LangGraph (a framework for building multi-step AI workflows), it connects
+# 5 specialized workers like stations on a factory assembly line:
+#   1. Input Guardrail  -> Hides private Indian IDs and blocks prompt hackers.
+#   2. Intent Router    -> Decides whether the user wants a Policy Answer or Patient Vitals.
+#   3. Clinical RAG     -> Searches the 12 hospital SOP rulebooks in ChromaDB.
+#   4. Patient Triage   -> Checks live patient vitals and calculates ICU risk.
+#   5. Output Guardrail -> Checks truthfulness (groundedness) and saves chat history.
+# Every worker reads and updates a shared clipboard called "AgentState".
+# ==============================================================================
+
 import os, json, re
 from typing import Dict, Any, List, Optional, TypedDict
 from langgraph.graph import StateGraph, END
@@ -6,7 +20,14 @@ from tools import check_patient_triage_status
 from knowledge_base import KB_DOCUMENTS, FALLBACK_THRESHOLD
 from rag_core import get_rag_core
 
+
+# Class: AgentState
+# What it represents:
+# Think of this as a shared hospital clipboard that travels from node to node.
+# Each worker reads what it needs (like the patient's question) and writes its
+# own findings onto the clipboard (like detected intent, retrieved SOPs, or risk).
 class AgentState(TypedDict):
+    """Shared state dictionary passed between every node in the PulseAI graph."""
     session_id: str
     user_query: str
     sanitized_query: str
@@ -22,7 +43,13 @@ class AgentState(TypedDict):
     block_reason: Optional[str]
     turn_count: int
 
+
+# Function: input_guardrail_node (Node 1)
+# What it does: The very first checkpoint! Scrubs private Aadhaar/ABHA/PAN/phone
+# numbers out of the user's message and flags prompt-injection attacks before
+# any downstream AI or database ever sees the text.
 def input_guardrail_node(state: AgentState) -> AgentState:
+    """Redact Indian PII and detect prompt-injection attacks on inbound queries."""
     query = state.get('user_query', '')
     sanitized, counts = mask_pii(query)
     is_injection = detect_prompt_injection(sanitized)
@@ -36,7 +63,13 @@ def input_guardrail_node(state: AgentState) -> AgentState:
         state['intent'] = 'GUARDRAIL_BLOCKED'
     return state
 
+
+# Function: intent_router_node (Node 2)
+# What it does: Reads the cleaned question and acts like a hospital receptionist:
+# if the user mentions a Patient ID (like PLS-PAT-1004) or words like "vitals"
+# or "triage", it routes to Patient Triage; otherwise, it routes to Policy RAG.
 def intent_router_node(state: AgentState) -> AgentState:
+    """Classify the cleaned query into PATIENT_TRIAGE or CLINICAL_RAG."""
     if state.get('is_blocked', False):
         return state
     query = state.get('sanitized_query', '')
@@ -57,7 +90,14 @@ def intent_router_node(state: AgentState) -> AgentState:
         reasoning.append('Node 2 (Intent Router): Classified as CLINICAL_RAG')
     return state
 
+
+# Function: rag_agent_node (Node 3)
+# What it does: Answers hospital policy and medical guideline questions!
+# Handles friendly greetings immediately, searches ChromaDB for official SOPs,
+# and politely refuses out-of-scope questions (like cooking recipes) if the match
+# score falls below our 0.31 safety threshold.
 def rag_agent_node(state: AgentState) -> AgentState:
+    """Retrieve grounded clinical guidelines from ChromaDB or return safe fallback."""
     query = state.get('sanitized_query', '')
     reasoning = state.get('reasoning_steps', [])
     lower = query.lower().strip()
@@ -81,7 +121,13 @@ def rag_agent_node(state: AgentState) -> AgentState:
         reasoning.append(f"Node 3 (Clinical RAG): Retrieved {top_doc['doc_id']} with similarity {top_doc['similarity']:.2f}")
     return state
 
+
+# Function: patient_triage_node (Node 4)
+# What it does: Looks up a specific patient's vitals (SpO2, Heart Rate, BP) and
+# computes their Clinical Risk Score; formats a clear doctor/attendant summary
+# highlighting whether Level 1 ICU escalation (>= 0.65) has been triggered.
 def patient_triage_node(state: AgentState) -> AgentState:
+    """Fetch patient telemetry and compute ICU escalation status."""
     pid = state.get('patient_id', 'PLS-PAT-1004')
     reasoning = state.get('reasoning_steps', [])
     tool_res = check_patient_triage_status(pid)
@@ -96,7 +142,13 @@ def patient_triage_node(state: AgentState) -> AgentState:
         reasoning.append(f"Node 4 (Patient Triage): Lookup complete. Risk Score={tool_res['clinical_risk_score']:.4f}, Escalation={tool_res['requires_icu_escalation']}")
     return state
 
+
+# Function: output_guardrail_node (Node 5)
+# What it does: The final quality-control gate before replying! Blocks security
+# threats with a warning, scores how faithful our reply is to retrieved SOPs,
+# and saves the conversation turn cleanly to a session JSON log file.
 def output_guardrail_node(state: AgentState) -> AgentState:
+    """Verify output groundedness, enforce security blocks, and persist chat history."""
     reasoning = state.get('reasoning_steps', [])
     if state.get('is_blocked', False):
         state['final_response'] = '🚫 **Security Warning**: Your request contains restricted system override or prompt injection instructions. PulseAI strictly processes healthcare operations and clinical policy queries.'
@@ -125,7 +177,12 @@ def output_guardrail_node(state: AgentState) -> AgentState:
     state['turn_count'] = len(history)
     return state
 
+
+# Function: route_intent
+# What it does: Conditional router used by LangGraph edges — inspects state['intent']
+# and tells the graph which station to visit next.
 def route_intent(state: AgentState) -> str:
+    """Return the next LangGraph node name based on classified query intent."""
     intent = state.get('intent', 'CLINICAL_RAG')
     if intent == 'GUARDRAIL_BLOCKED':
         return 'output_guardrail'
@@ -134,7 +191,12 @@ def route_intent(state: AgentState) -> str:
     else:
         return 'rag_agent'
 
+
+# Function: build_pulse_graph
+# What it does: Wires all 5 stations and conditional arrows together into a
+# compiled, runnable LangGraph application.
 def build_pulse_graph():
+    """Assemble and compile the 5-node PulseAI LangGraph StateGraph."""
     workflow = StateGraph(AgentState)
     workflow.add_node('input_guardrail', input_guardrail_node)
     workflow.add_node('intent_router', intent_router_node)
@@ -148,11 +210,21 @@ def build_pulse_graph():
     workflow.add_edge('patient_triage', 'output_guardrail')
     workflow.add_edge('output_guardrail', END)
     return workflow.compile()
+
+
+# Pre-compile the workflow once on import so API requests execute instantaneously
 PULSE_APP = build_pulse_graph()
 
+
+# Function: run_pulse_agent
+# What it does: Clean helper function to send any question + session ID into the
+# compiled PulseAI graph and get back the full response and reasoning steps.
 def run_pulse_agent(user_query: str, session_id: str='pulse_session_001') -> Dict[str, Any]:
+    """Invoke the compiled PulseAI workflow with a fresh initial AgentState."""
     initial_state = {'session_id': session_id, 'user_query': user_query, 'sanitized_query': '', 'pii_redacted': {}, 'intent': '', 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': 1.0, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
     return PULSE_APP.invoke(initial_state)
+
+
 if __name__ == '__main__':
     print('Testing PulseAI Graph...')
     res = run_pulse_agent('What is the emergency triage protocol for SpO2 below 90%?')

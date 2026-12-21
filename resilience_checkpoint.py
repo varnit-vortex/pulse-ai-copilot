@@ -1,10 +1,26 @@
+# ==============================================================================
+# File: resilience_checkpoint.py
+# What this file does in plain English:
+# Think of this file as a "Video Game Save Point" demo!
+# Using LangGraph's SqliteSaver, it demonstrates pausing the workflow right
+# before Node 3 (rag_agent), saving the entire AgentState safely to disk, and
+# then waking it back up cleanly using the same thread_id with zero data loss.
+# ==============================================================================
+
 import os, json
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.sqlite import SqliteSaver
 from graph import AgentState, input_guardrail_node, intent_router_node, rag_agent_node, patient_triage_node, output_guardrail_node, route_intent
+
 DB_PATH = os.path.join(os.path.dirname(__file__), 'data', 'checkpoints.sqlite')
 
+
+# Function: run_checkpoint_interruption_demo
+# What it does: Compiles the 5-node graph with an explicit pause before rag_agent,
+# runs Phase 1 (saves sanitized query to SQLite), inspects the saved snapshot,
+# and resumes Phase 2 seamlessly to finish generating the clinical response.
 def run_checkpoint_interruption_demo():
+    """Demonstrate SQLite graph state persistence across pause and resume steps."""
     print('=' * 70)
     print('PULSE-AI SQLITE CHECKPOINTING & RESUME DEMONSTRATION')
     print('=' * 70)
@@ -24,6 +40,7 @@ def run_checkpoint_interruption_demo():
     workflow.add_edge('rag_agent', 'output_guardrail')
     workflow.add_edge('patient_triage', 'output_guardrail')
     workflow.add_edge('output_guardrail', END)
+    # Compile with interrupt_before so execution pauses before retrieving from RAG
     app = workflow.compile(checkpointer=checkpointer, interrupt_before=['rag_agent'])
     thread_id = 'pulse_icu_incident_session_101'
     config = {'configurable': {'thread_id': thread_id}}
@@ -35,11 +52,14 @@ def run_checkpoint_interruption_demo():
     print(f"  -> Sanitized Query Saved  : {snapshot.values.get('sanitized_query')}")
     print(f'  -> Next Pending Node      : {snapshot.next}')
     print(f'\n[PHASE 2] Resuming execution from SQLite checkpoint with same thread_id...')
+    # Passing None resumes directly from the persisted SQLite checkpoint
     res2 = app.invoke(None, config=config)
     print(f'  -> Resumed Execution Output:')
     print(f"     {res2.get('final_response')[:150]}...")
     print(f"  -> Completed Reasoning Steps: {len(res2.get('reasoning_steps'))} steps")
     print('\n' + '=' * 70)
     print('Status: SQLITE CHECKPOINTING & RESUME VERIFIED WITH ZERO DATA LOSS')
+
+
 if __name__ == '__main__':
     run_checkpoint_interruption_demo()

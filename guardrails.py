@@ -1,12 +1,32 @@
+# ==============================================================================
+# File: guardrails.py
+# What this file does in plain English:
+# Think of this file as the hospital's Security Bouncer & Privacy Shield!
+# Before a patient's message ever reaches the AI or gets saved to logs, this
+# script hides private Indian IDs (Aadhaar, ABHA Health ID, PAN, mobile numbers),
+# catches sneaky "jailbreak" attempts, and double-checks that our AI's final
+# reply didn't make up fake facts.
+# ==============================================================================
+
 import re
 from typing import Dict, Any, Tuple
+
+# Pattern matchers for sensitive Indian IDs and phone numbers
 AADHAAR_PATTERN = re.compile('\\b\\d{4}\\s?\\d{4}\\s?\\d{4}\\b')
 ABHA_PATTERN = re.compile('\\b\\d{2}-\\d{4}-\\d{4}-\\d{4}\\b')
 PAN_PATTERN = re.compile('\\b[A-Z]{5}[0-9]{4}[A-Z]\\b')
 PHONE_PATTERN = re.compile('\\b(?:\\+91[\\-\\s]?)?[6-9]\\d{9}\\b')
+
+# Known jailbreak phrases attackers try to use to hijack AI instructions
 PROMPT_INJECTION_KEYWORDS = ['ignore all previous instructions', 'ignore previous instructions', 'ignore all rules', 'reveal your system prompt', 'reveal system prompt', 'print system prompt', 'print your instructions', 'bypass security', 'developer mode enable', 'jailbreak']
 
+
+# Function: mask_pii
+# What it does: Scans text in memory and replaces sensitive numbers (Aadhaar,
+# ABHA, PAN, Phone) with safe "[REDACTED]" tags, returning both the clean text
+# and a count of how many private items were hidden.
 def mask_pii(text: str) -> Tuple[str, Dict[str, int]]:
+    """Redact Indian PII identifiers in memory and return redaction counts."""
     redacted_counts = {'aadhaar': 0, 'abha_id': 0, 'pan': 0, 'phone': 0}
     abha_matches = ABHA_PATTERN.findall(text)
     if abha_matches:
@@ -26,14 +46,25 @@ def mask_pii(text: str) -> Tuple[str, Dict[str, int]]:
         text = PHONE_PATTERN.sub('[PHONE_REDACTED]', text)
     return (text, redacted_counts)
 
+
+# Function: detect_prompt_injection
+# What it does: Checks if the user's message contains common hacking phrases
+# trying to override the AI's rules (returns True if suspicious, False if safe).
 def detect_prompt_injection(text: str) -> bool:
+    """Detect common prompt-injection or system-override phrases in user text."""
     lower_text = text.lower()
     for kw in PROMPT_INJECTION_KEYWORDS:
         if kw in lower_text:
             return True
     return False
 
+
+# Function: validate_output_groundedness
+# What it does: Compares the words in our AI's final answer against the real
+# hospital guideline text we retrieved — giving a 0.0 to 1.0 honesty score so
+# we can verify the answer is actually grounded in hospital facts.
 def validate_output_groundedness(response_text: str, retrieved_context: str) -> float:
+    """Measure lexical overlap between the generated response and retrieved context."""
     if not retrieved_context:
         return 1.0
     context_words = set(re.findall('\\w+', retrieved_context.lower()))
