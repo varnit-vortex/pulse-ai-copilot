@@ -7,7 +7,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph%20StateGraph-FF6F00.svg?logo=langchain&logoColor=white)](https://github.com/langchain-ai/langgraph)
 [![ChromaDB](https://img.shields.io/badge/Vector%20Store-ChromaDB-orange.svg)](https://www.trychroma.com)
-[![Tests](https://img.shields.io/badge/Pytest-24%2F24%20Passed%20(100%25)-brightgreen.svg?logo=pytest&logoColor=white)]()
+[![Tests](https://img.shields.io/badge/Pytest-47%2F47%20Passed%20(100%25)-brightgreen.svg?logo=pytest&logoColor=white)]()
 [![RAG Groundedness](https://img.shields.io/badge/RAG%20Triad-100%25%20Grounded-059669.svg)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Privacy Guard](https://img.shields.io/badge/Privacy-DPDP%20%26%20HIPAA%20Compliant-teal.svg)]()
@@ -26,11 +26,12 @@
 
 ## 🌟 Key Features
 
-### 1. 🧠 5-Node LangGraph State Machine
+### 1. 🧠 6-Node LangGraph State Machine
 * **`input_guardrail`**: Intercepts queries, applies regex masking for Indian PII identifiers, and defends against adversarial prompt injections.
-* **`intent_router`**: Evaluates sanitized input and dynamically dispatches execution across `PATIENT_TRIAGE`, `CLINICAL_RAG`, or `GUARDRAIL_BLOCKED`.
+* **`intent_router`**: Evaluates sanitized input and dynamically dispatches execution across `PATIENT_TRIAGE`, `CLINICAL_RAG`, `GREETING`, or `GUARDRAIL_BLOCKED`.
 * **`rag_agent`**: Queries ChromaDB vector collections with sentence-based embeddings and handles out-of-scope inquiries with polite, humble fallbacks.
 * **`patient_triage`**: Looks up real-time vital signs and executes the continuous clinical risk formula.
+* **`small_talk`**: Gives short replies to greetings, thanks, and goodbyes without retrieval. A greeting with a question attached follows the normal flow.
 * **`output_guardrail`**: Computes output groundedness against retrieved context and persists session history to structured audit logs.
 
 ### 2. 🏥 Autonomous Patient Triage & ICU Escalation
@@ -69,11 +70,13 @@ flowchart TD
     subgraph Agentic_Execution [🧠 Agentic Execution Layer]
         Node2 -- "Patient Status / Vitals" --> Node4[Node 4: Patient Triage Engine\n• Telemetry & Aging Analysis\n• Clinical Risk Scoring Formula]
         Node2 -- "Hospital Policy / Protocol" --> Node3[Node 3: Clinical RAG Agent\n• ChromaDB Semantic Retrieval\n• 0.31 Cosine Fallback Threshold]
+        Node2 -- "Greeting / Thanks / Goodbye" --> Node6[Node 6: Small Talk\n• Short Reply, No Retrieval]
         Node2 -- "Security Threat Detected" --> Node5[Node 5: Output Guardrail]
     end
 
     Node3 --> Node5
     Node4 --> Node5
+    Node6 --> Node5
 
     subgraph Output_and_Persistence [📄 Output & Persistence Layer]
         Node5 --> Groundedness[Groundedness Verification Engine]
@@ -203,7 +206,7 @@ pulse-ai-copilot/
 ├── rag_core.py                 # ChromaDB vector engine with cosine fallback
 ├── tools.py                    # Mathematical clinical risk score & triage tool
 ├── guardrails.py               # DPDP PII regex redaction & jailbreak interception
-├── graph.py                    # 5-node LangGraph StateGraph engine
+├── graph.py                    # 6-node LangGraph StateGraph engine
 ├── mcp_server.py               # FastMCP tool server implementation
 ├── mcp_client.py               # FastMCP tool client implementation
 ├── resilience_checkpoint.py    # SQLite state checkpointing pause/resume engine
@@ -212,7 +215,7 @@ pulse-ai-copilot/
 ├── server.py                   # FastAPI REST backend & static files server
 ├── static/
 │   └── index.html              # 4-Tab dual-perspective command center dashboard
-├── tests/                      # 8 test suites (24 / 24 automated tests passing)
+├── tests/                      # 9 test suites (47 / 47 automated tests passing)
 ├── requirements.txt            # Python dependencies
 ├── .gitignore                  # Clean repository ignore patterns
 ├── LICENSE                     # MIT Open Source License

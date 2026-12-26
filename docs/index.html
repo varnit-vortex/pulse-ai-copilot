@@ -861,6 +861,32 @@
     let isStaffAuthenticated = false;
 
 
+    // Small talk = the WHOLE message is made of these phrases. Keep in sync with graph.py.
+    const SMALL_TALK_PHRASES = {
+      intro: /\b(?:(?:can you |could you )?(?:please )?help(?: me)?|who are you|what are your capabilities|what can you do(?: for me)?)\b/,
+      goodbye: /\b(?:bye(?: bye)?|good ?bye|good night|see (?:you|ya)(?: later| soon| tomorrow)?|take care|have a (?:good|great|nice) (?:day|evening|night))\b/,
+      thanks: /\b(?:(?:thanks|thank ?you|thx)(?: so much| very much| a lot)?(?: for (?:your|the|all your) help| for helping(?: me)?)?|much appreciated)\b/,
+      hello: /\b(?:hi+|hello|hey+|hiya|greetings|namaste|good (?:morning|afternoon|evening|day)|how are you(?: doing)?(?: today)?)\b/,
+    };
+    const SMALL_TALK_FILLER = /\b(?:ok|okay|no|great|perfect|cool|got it|there|pulse ?ai|team|doctor|sir|madam|again|for now|and|please)\b/;
+    const SMALL_TALK_REPLIES = {
+      intro: "Hello! I am PulseAI, your Autonomous Healthcare Operations & Clinical RAG Copilot. I can help you retrieve official hospital clinical guidelines, check patient emergency triage status & vitals, explain cashless health insurance policies, and guide you on admission KYC requirements. How may I assist you today?",
+      goodbye: "Goodbye, and take care! I am here whenever you need me.",
+      thanks: "You're welcome! Let me know if there is anything else I can help with.",
+      hello: "Hello! How can I help you today?",
+    };
+
+    function classifySmallTalk(text) {
+      const cleaned = text.toLowerCase().replace(/['’]/g, "").replace(/[\s.,!?;:()\-–—…👋🙏😊🙂👍]+/gu, " ").trim();
+      const anyPhrase = [...Object.values(SMALL_TALK_PHRASES), SMALL_TALK_FILLER].map(r => r.source).join("|");
+      const phraseRegex = new RegExp(anyPhrase, "g");
+      if (cleaned.replace(phraseRegex, "").trim()) return null;
+      // Compare whole matched phrases, so "help" inside "thanks for your help" is not "intro"
+      const matched = cleaned.match(phraseRegex) || [];
+      return Object.keys(SMALL_TALK_PHRASES).find(kind =>
+        matched.some(m => new RegExp(`^${SMALL_TALK_PHRASES[kind].source}$`).test(m))) || null;
+    }
+
     async function simulateClientSideAsk(query) {
       let sanitized = query;
       let piiCounts = { aadhaar: 0, abha: 0, pan: 0, phone: 0 };
@@ -925,19 +951,19 @@
         };
       }
 
-      const isGreeting = /^(hi|hello|hey|greetings|who are you|what are your capabilities|what can you do)\b/i.test(lower.trim()) || ["hi","hello","hey","help","greetings"].includes(lower.trim());
-      if (isGreeting) {
+      const smallTalk = classifySmallTalk(sanitized);
+      if (smallTalk) {
         return {
           status: "success",
-          intent: "CLINICAL_RAG",
+          intent: "GREETING",
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
           groundedness_score: 1.0,
-          response: "Hello! I am PulseAI, your Autonomous Healthcare Operations & Clinical RAG Copilot. I can help you retrieve official hospital clinical guidelines, check patient emergency triage status & vitals, explain cashless health insurance policies, and guide you on admission KYC requirements. How may I assist you today?",
+          response: SMALL_TALK_REPLIES[smallTalk],
           reasoning_steps: [
             "Node 1 (Input Guardrail): PII Masked=0 entities. Injection Detected=False",
-            "Node 2 (Intent Router): Classified as CLINICAL_RAG",
-            "Node 3 (Clinical RAG): Greeting/Capabilities intent resolved.",
+            "Node 2 (Intent Router): Classified as GREETING",
+            `Node 6 (Small Talk): Replied to ${smallTalk} without retrieval.`,
             "Node 5 (Output Guardrail): Groundedness verified at 1.00"
           ]
         };

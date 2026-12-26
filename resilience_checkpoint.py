@@ -10,13 +10,13 @@
 import os, json
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.sqlite import SqliteSaver
-from graph import AgentState, input_guardrail_node, intent_router_node, rag_agent_node, patient_triage_node, output_guardrail_node, route_intent
+from graph import AgentState, input_guardrail_node, intent_router_node, rag_agent_node, patient_triage_node, small_talk_node, output_guardrail_node, route_intent
 
 DB_PATH = os.path.join(os.path.dirname(__file__), 'data', 'checkpoints.sqlite')
 
 
 # Function: run_checkpoint_interruption_demo
-# What it does: Compiles the 5-node graph with an explicit pause before rag_agent,
+# What it does: Compiles the 6-node graph with an explicit pause before rag_agent,
 # runs Phase 1 (saves sanitized query to SQLite), inspects the saved snapshot,
 # and resumes Phase 2 seamlessly to finish generating the clinical response.
 def run_checkpoint_interruption_demo():
@@ -33,12 +33,14 @@ def run_checkpoint_interruption_demo():
     workflow.add_node('intent_router', intent_router_node)
     workflow.add_node('rag_agent', rag_agent_node)
     workflow.add_node('patient_triage', patient_triage_node)
+    workflow.add_node('small_talk', small_talk_node)
     workflow.add_node('output_guardrail', output_guardrail_node)
     workflow.set_entry_point('input_guardrail')
     workflow.add_edge('input_guardrail', 'intent_router')
-    workflow.add_conditional_edges('intent_router', route_intent, {'rag_agent': 'rag_agent', 'patient_triage': 'patient_triage', 'output_guardrail': 'output_guardrail'})
+    workflow.add_conditional_edges('intent_router', route_intent, {'rag_agent': 'rag_agent', 'patient_triage': 'patient_triage', 'small_talk': 'small_talk', 'output_guardrail': 'output_guardrail'})
     workflow.add_edge('rag_agent', 'output_guardrail')
     workflow.add_edge('patient_triage', 'output_guardrail')
+    workflow.add_edge('small_talk', 'output_guardrail')
     workflow.add_edge('output_guardrail', END)
     # Compile with interrupt_before so execution pauses before retrieving from RAG
     app = workflow.compile(checkpointer=checkpointer, interrupt_before=['rag_agent'])

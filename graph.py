@@ -3,12 +3,13 @@
 # What this file does in plain English:
 # This file is the "Air Traffic Controller" of PulseAI!
 # Using LangGraph (a framework for building multi-step AI workflows), it connects
-# 5 specialized workers like stations on a factory assembly line:
+# 6 specialized workers like stations on a factory assembly line:
 #   1. Input Guardrail  -> Hides private Indian IDs and blocks prompt hackers.
-#   2. Intent Router    -> Decides whether the user wants a Policy Answer or Patient Vitals.
+#   2. Intent Router    -> Decides between a Policy Answer, Patient Vitals, or a short Greeting.
 #   3. Clinical RAG     -> Searches the 12 hospital SOP rulebooks in ChromaDB.
 #   4. Patient Triage   -> Checks live patient vitals and calculates ICU risk.
 #   5. Output Guardrail -> Checks truthfulness (groundedness) and saves chat history.
+#   6. Small Talk       -> Answers greetings, thanks and goodbyes without any search.
 # Every worker reads and updates a shared clipboard called "AgentState".
 # ==============================================================================
 
@@ -64,12 +65,50 @@ def input_guardrail_node(state: AgentState) -> AgentState:
     return state
 
 
+# Small-talk phrases, grouped by the kind of reply they get. A message only counts
+# as small talk when these phrases (plus filler words) cover ALL of it.
+# Keep in sync with the offline JavaScript copy in index.html.
+SMALL_TALK_PHRASES = {
+    'intro': r'(?:can you |could you )?(?:please )?help(?: me)?|who are you|what are your capabilities|what can you do(?: for me)?',
+    'goodbye': r'bye(?: bye)?|good ?bye|good night|see (?:you|ya)(?: later| soon| tomorrow)?|take care|have a (?:good|great|nice) (?:day|evening|night)',
+    'thanks': r'(?:thanks|thank ?you|thx)(?: so much| very much| a lot)?(?: for (?:your|the|all your) help| for helping(?: me)?)?|much appreciated',
+    'hello': r'hi+|hello|hey+|hiya|greetings|namaste|good (?:morning|afternoon|evening|day)|how are you(?: doing)?(?: today)?',
+}
+SMALL_TALK_FILLER = r'ok|okay|no|great|perfect|cool|got it|there|pulse ?ai|team|doctor|sir|madam|again|for now|and|please'
+SMALL_TALK_REPLIES = {
+    'intro': 'Hello! I am PulseAI, your Autonomous Healthcare Operations & Clinical RAG Copilot. I can help you retrieve official hospital clinical guidelines, check patient emergency triage status & vitals, explain cashless health insurance policies, and guide you on admission KYC requirements. How may I assist you today?',
+    'goodbye': 'Goodbye, and take care! I am here whenever you need me.',
+    'thanks': "You're welcome! Let me know if there is anything else I can help with.",
+    'hello': 'Hello! How can I help you today?',
+}
+
+
+# Function: classify_small_talk
+# What it does: Returns which kind of small talk a message is, or None if it
+# contains anything else. Unknown words always mean None, so a greeting with a
+# medical question attached is never mistaken for a plain greeting.
+def classify_small_talk(text: str) -> Optional[str]:
+    """Return 'intro', 'goodbye', 'thanks' or 'hello' for pure small talk, else None."""
+    cleaned = re.sub("['\u2019]", '', text.lower())
+    cleaned = re.sub('[\\s.,!?;:()\\-\u2013\u2014\u2026👋🙏😊🙂👍]+', ' ', cleaned).strip()
+    any_phrase = rf"\b(?:{'|'.join([*SMALL_TALK_PHRASES.values(), SMALL_TALK_FILLER])})\b"
+    if re.sub(any_phrase, '', cleaned).strip():
+        return None
+    # Compare whole matched phrases, so "help" inside "thanks for your help" is not 'intro'
+    matched = re.findall(any_phrase, cleaned)
+    for kind, phrases in SMALL_TALK_PHRASES.items():
+        if any(re.fullmatch(phrases, m) for m in matched):
+            return kind
+    return None
+
+
 # Function: intent_router_node (Node 2)
 # What it does: Reads the cleaned question and acts like a hospital receptionist:
 # if the user mentions a Patient ID (like PLS-PAT-1004) or words like "vitals"
-# or "triage", it routes to Patient Triage; otherwise, it routes to Policy RAG.
+# or "ward", it routes to Patient Triage; if the whole message is small talk, it
+# routes to Small Talk; otherwise, it routes to Policy RAG.
 def intent_router_node(state: AgentState) -> AgentState:
-    """Classify the cleaned query into PATIENT_TRIAGE or CLINICAL_RAG."""
+    """Classify the cleaned query into PATIENT_TRIAGE, GREETING or CLINICAL_RAG."""
     if state.get('is_blocked', False):
         return state
     query = state.get('sanitized_query', '')
@@ -85,6 +124,9 @@ def intent_router_node(state: AgentState) -> AgentState:
             state['patient_id'] = 'PLS-PAT-1004'
         state['intent'] = 'PATIENT_TRIAGE'
         reasoning.append(f"Node 2 (Intent Router): Classified as PATIENT_TRIAGE for {state['patient_id']}")
+    elif classify_small_talk(query):
+        state['intent'] = 'GREETING'
+        reasoning.append('Node 2 (Intent Router): Classified as GREETING')
     else:
         state['intent'] = 'CLINICAL_RAG'
         reasoning.append('Node 2 (Intent Router): Classified as CLINICAL_RAG')
@@ -93,20 +135,12 @@ def intent_router_node(state: AgentState) -> AgentState:
 
 # Function: rag_agent_node (Node 3)
 # What it does: Answers hospital policy and medical guideline questions!
-# Handles friendly greetings immediately, searches ChromaDB for official SOPs,
-# and politely refuses out-of-scope questions (like cooking recipes) if the match
-# score falls below our 0.31 safety threshold.
+# Searches ChromaDB for official SOPs and politely refuses out-of-scope
+# questions (like cooking recipes) if the match score falls below our 0.31 safety threshold.
 def rag_agent_node(state: AgentState) -> AgentState:
     """Retrieve grounded clinical guidelines from ChromaDB or return safe fallback."""
     query = state.get('sanitized_query', '')
     reasoning = state.get('reasoning_steps', [])
-    lower = query.lower().strip()
-    is_greeting = bool(re.search('^(hi|hello|hey|greetings|who are you|what are your capabilities|what can you do)\\b', lower)) or lower in ['hi', 'hello', 'hey', 'help', 'greetings']
-    if is_greeting:
-        state['final_response'] = 'Hello! I am PulseAI, your Autonomous Healthcare Operations & Clinical RAG Copilot. I can help you retrieve official hospital clinical guidelines, check patient emergency triage status & vitals, explain cashless health insurance policies, and guide you on admission KYC requirements. How may I assist you today?'
-        state['retrieved_docs'] = []
-        reasoning.append('Node 3 (Clinical RAG): Greeting/Capabilities intent resolved.')
-        return state
     rag = get_rag_core()
     results = rag.retrieve(query, strategy='sentence', top_k=2)
     if not results or results[0]['similarity'] < FALLBACK_THRESHOLD:
@@ -119,6 +153,18 @@ def rag_agent_node(state: AgentState) -> AgentState:
         state['retrieved_docs'] = results
         state['final_response'] = f"According to PulseAI Clinical Protocol ({top_doc['doc_id']} - {top_doc['title']}):\n\n{top_doc['content']}\n\nPlease let me know if you require further assistance regarding clinical admission or medical guidelines."
         reasoning.append(f"Node 3 (Clinical RAG): Retrieved {top_doc['doc_id']} with similarity {top_doc['similarity']:.2f}")
+    return state
+
+
+# Function: small_talk_node (Node 6)
+# What it does: Gives a short friendly reply to greetings, thanks and goodbyes
+# without searching the rulebooks.
+def small_talk_node(state: AgentState) -> AgentState:
+    """Reply to pure small talk without running retrieval."""
+    kind = classify_small_talk(state.get('sanitized_query', '')) or 'hello'
+    state['final_response'] = SMALL_TALK_REPLIES[kind]
+    state['retrieved_docs'] = []
+    state.get('reasoning_steps', []).append(f'Node 6 (Small Talk): Replied to {kind} without retrieval.')
     return state
 
 
@@ -188,26 +234,30 @@ def route_intent(state: AgentState) -> str:
         return 'output_guardrail'
     elif intent == 'PATIENT_TRIAGE':
         return 'patient_triage'
+    elif intent == 'GREETING':
+        return 'small_talk'
     else:
         return 'rag_agent'
 
 
 # Function: build_pulse_graph
-# What it does: Wires all 5 stations and conditional arrows together into a
+# What it does: Wires all 6 stations and conditional arrows together into a
 # compiled, runnable LangGraph application.
 def build_pulse_graph():
-    """Assemble and compile the 5-node PulseAI LangGraph StateGraph."""
+    """Assemble and compile the 6-node PulseAI LangGraph StateGraph."""
     workflow = StateGraph(AgentState)
     workflow.add_node('input_guardrail', input_guardrail_node)
     workflow.add_node('intent_router', intent_router_node)
     workflow.add_node('rag_agent', rag_agent_node)
     workflow.add_node('patient_triage', patient_triage_node)
+    workflow.add_node('small_talk', small_talk_node)
     workflow.add_node('output_guardrail', output_guardrail_node)
     workflow.set_entry_point('input_guardrail')
     workflow.add_edge('input_guardrail', 'intent_router')
-    workflow.add_conditional_edges('intent_router', route_intent, {'rag_agent': 'rag_agent', 'patient_triage': 'patient_triage', 'output_guardrail': 'output_guardrail'})
+    workflow.add_conditional_edges('intent_router', route_intent, {'rag_agent': 'rag_agent', 'patient_triage': 'patient_triage', 'small_talk': 'small_talk', 'output_guardrail': 'output_guardrail'})
     workflow.add_edge('rag_agent', 'output_guardrail')
     workflow.add_edge('patient_triage', 'output_guardrail')
+    workflow.add_edge('small_talk', 'output_guardrail')
     workflow.add_edge('output_guardrail', END)
     return workflow.compile()
 
