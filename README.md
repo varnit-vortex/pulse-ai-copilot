@@ -186,7 +186,7 @@ Open your browser at **[http://127.0.0.1:8000](http://127.0.0.1:8000)**
 | `GET` | `/api/dataset` | Retrieve full 50-patient admissions dataset with statistics |
 | `GET` | `/api/guidelines` | Fetch all 12 indexed hospital clinical protocol documents |
 | `GET` | `/api/triad-metrics` | Retrieve the 15 search test questions (no scores) |
-| `GET` | `/health` | System health check and active vector engine metadata |
+| `GET` | `/health` | Heartbeat and setup description (not a live check of each part) |
 | `GET` | `/docs` | Interactive Swagger / OpenAPI documentation |
 
 ---

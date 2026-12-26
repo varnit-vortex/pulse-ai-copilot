@@ -7,6 +7,8 @@ def test_health_endpoint():
     res = client.get('/health')
     assert res.status_code == 200
     assert res.json()['status'] == 'healthy'
+    assert 'resilience' not in res.json()
+    assert res.json()['checkpointing'].startswith('Not used by this server')
 
 def test_ask_endpoint():
     res = client.post('/ask', json={'query': 'What is the emergency triage protocol?', 'session_id': 'test_s1'})

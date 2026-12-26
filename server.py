@@ -49,12 +49,12 @@ async def log_requests(request: Request, call_next):
 
 
 # Function: health_check
-# What it does: Simple heartbeat endpoint confirming the server, vector DB,
-# privacy guardrails, and SQLite checkpointing are up and running.
+# What it does: Simple heartbeat showing that the web server answers. The other
+# fields describe the setup; they are not live checks of each part.
 @app.get('/health')
 def health_check():
-    """Return service health and active subsystem metadata."""
-    return {'status': 'healthy', 'service': 'PulseAI Clinical Operations & RAG Copilot', 'version': '2.0.0', 'vector_engine': 'ChromaDB (Sentence-Based)', 'guardrails': 'Active (Aadhaar/ABHA Masking + Jailbreak Defense)', 'resilience': 'SQLite Checkpointing Active'}
+    """Return a heartbeat and a description of the setup."""
+    return {'status': 'healthy', 'service': 'PulseAI Clinical Operations & RAG Copilot', 'version': '2.0.0', 'vector_engine': 'ChromaDB (Sentence-Based)', 'guardrails': 'Active (Aadhaar/ABHA Masking + Jailbreak Defense)', 'checkpointing': 'Not used by this server (separate demo: resilience_checkpoint.py)'}
 
 
 # Function: ask_pulse_copilot
