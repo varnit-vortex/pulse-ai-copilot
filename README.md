@@ -1,20 +1,17 @@
 <div align="center">
 
 # 🩺 PulseAI — Autonomous Healthcare Operations & Clinical RAG Copilot
-### **Enterprise-Grade Clinical Triage, Protocol RAG & DPDP-Compliant Privacy Engine**
+### **Demo of Patient Triage, Protocol Search & ID Masking**
 
 [![Python Version](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph%20StateGraph-FF6F00.svg?logo=langchain&logoColor=white)](https://github.com/langchain-ai/langgraph)
 [![ChromaDB](https://img.shields.io/badge/Vector%20Store-ChromaDB-orange.svg)](https://www.trychroma.com)
-[![Tests](https://img.shields.io/badge/Pytest-116%2F116%20Passed%20(100%25)-brightgreen.svg?logo=pytest&logoColor=white)]()
-[![RAG Groundedness](https://img.shields.io/badge/RAG%20Triad-100%25%20Grounded-059669.svg)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Privacy Guard](https://img.shields.io/badge/Privacy-DPDP%20%26%20HIPAA%20Compliant-teal.svg)]()
 
 <br/>
 
-**PulseAI** is a production-minded Autonomous Clinical Operations Copilot built for super-specialty hospitals, emergency departments, and patient relations. It combines **LangGraph multi-node state orchestration**, **dual-collection ChromaDB vector retrieval**, **continuous mathematical clinical risk scoring**, and **real-time Indian PII masking** to deliver safe, grounded, and life-critical healthcare assistance.
+**PulseAI** is a demo hospital operations copilot. It uses generated sample patients and is not for real patient care. It combines **LangGraph multi-node state orchestration**, **dual-collection ChromaDB vector retrieval**, **continuous mathematical clinical risk scoring**, and **masking of some Indian ID formats**.
 
 <br/>
 
@@ -30,29 +27,30 @@
 * **`input_guardrail`**: Intercepts queries, applies regex masking for Indian PII identifiers, and defends against adversarial prompt injections.
 * **`intent_router`**: Evaluates sanitized input and dynamically dispatches execution across `EMERGENCY`, `PATIENT_TRIAGE`, `CLINICAL_RAG`, `GREETING`, or `GUARDRAIL_BLOCKED`.
 * **`rag_agent`**: Queries ChromaDB vector collections with sentence-based embeddings and handles out-of-scope inquiries with polite, humble fallbacks.
-* **`patient_triage`**: Looks up real-time vital signs and executes the continuous clinical risk formula.
+* **`patient_triage`**: Looks up a sample patient's record and runs the continuous clinical risk formula.
 * **`small_talk`**: Gives short replies to greetings, thanks, and goodbyes without retrieval. A greeting with a question attached follows the normal flow.
 * **`emergency`**: Tells users who mention warning signs to call **112** or go to the nearest emergency department, using fixed text with no retrieval and no diagnosis. Detection is a word list, so it can miss some wordings and needs clinical review before real patient use.
-* **`output_guardrail`**: Computes output groundedness against retrieved context and persists session history to structured audit logs.
+* **`output_guardrail`**: Measures word overlap between the reply and the retrieved text (not a fact check) and saves the masked chat history.
 
 ### 2. 🏥 Autonomous Patient Triage & ICU Escalation
-* Evaluates patient telemetry: **$\text{SpO}_2$ percentage**, **Heart Rate (bpm)**, **Systolic BP (mmHg)**, and **Days Admitted**.
-* Computes continuous clinical risk scores ($[0.0, 1.0]$) and triggers **Immediate Chief Medical Officer (CMO) / Level 1 ICU Escalations** for scores $\ge 0.65$.
+* Shows each sample patient's **$\text{SpO}_2$**, **Heart Rate**, **Systolic BP**, and **Days Admitted**. The data is generated, not live.
+* Computes a risk score ($[0.0, 1.0]$) from the ICU review flag and days admitted only, **not from vitals**, and shows **Immediate Chief Medical Officer (CMO) / Level 1 ICU Escalations** for scores $\ge 0.65$.
 
-### 3. 🔒 DPDP & HIPAA-Compliant Privacy Guardrails
-* Automatic real-time regex sanitization for:
+### 3. 🔒 ID Masking
+* Masks some Indian ID formats. **Not audited for HIPAA or DPDP compliance.** Names and symptoms are not masked.
+* Formats covered:
   - **Aadhaar Numbers**: `XXXX XXXX XXXX`
   - **ABHA Digital Health IDs**: `XX-XXXX-XXXX-XXXX`
   - **PAN Cards**: `[A-Z]{5}[0-9]{4}[A-Z]{1}`
   - **Indian Phone Numbers**: `+91 / 10-digit mobile`
-* Masking occurs **in-memory before vector search, tool calling, and audit logging**.
+* Masking happens **before the message enters the graph**, so the original text is not written to chat history or checkpoints.
 
 ### 4. ⚡ Dual-Chunking ChromaDB Vector RAG
 * Compares **Fixed-Size with Overlap** (220 chars / 40 overlap) against **Sentence-Based Semantic Chunking**.
-* Employs calibrated cosine distance fallback ($0.31$ similarity cutoff) to prevent hallucinations.
+* Gives an out-of-scope reply when the best match is below a $0.31$ similarity cutoff.
 
 ### 5. 💾 Fault-Tolerant SQLite Checkpointing & MCP
-* State persistence using SQLite checkpointers, allowing sessions to pause before tool execution and resume without state loss.
+* `resilience_checkpoint.py` demonstrates pausing before retrieval and resuming from SQLite. The web server does not use checkpointing.
 * Model Context Protocol (FastMCP) standard tool exposure.
 
 ---
@@ -82,9 +80,9 @@ flowchart TD
     Node7 --> Node5
 
     subgraph Output_and_Persistence [📄 Output & Persistence Layer]
-        Node5 --> Groundedness[Groundedness Verification Engine]
-        Groundedness --> SQLiteCheckpoints[(SQLite State Checkpointing)]
-        SQLiteCheckpoints --> Response([✅ Verified Clinical Output + Reasoning Trace])
+        Node5 --> Overlap[Word-Overlap Score]
+        Overlap --> ChatLog[(Masked Chat History)]
+        ChatLog --> Response([Reply + Reasoning Trace])
     end
 ```
 
@@ -107,7 +105,7 @@ $$\text{Clinical Risk Score} = (\text{flagged\_for\_critical\_icu\_review} \time
 
 ## 🖥️ Dual-Perspective Dashboard
 
-The dashboard provides a role-based access control (RBAC) dual interface:
+The dashboard has two views:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
@@ -121,25 +119,19 @@ The dashboard provides a role-based access control (RBAC) dual interface:
 * **Humble Out-of-Scope Fallback**: Respectfully informs users when queries are outside hospital guidelines and offers relevant clinical services.
 
 ### 2. 🏥 Clinical Command Center (Staff / Doctor View)
-* **PIN-Protected Security Gate**: Requires Doctor/Staff PIN verification (`1234` demo unlock) to protect patient data under DPDP regulations.
+* **Demo PIN Screen**: The PIN (`1234`) is checked in the page only. It is not real access control.
 * **4-Tab Control Station**:
   1. **Clinical Copilot**: Interactive AI with real-time LangGraph multi-node reasoning traces.
   2. **Triage Matrix & Simulator**: Live interactive risk score simulator with dynamic gauge & searchable 50-patient admissions table.
   3. **Protocol Database**: 12 official guidelines (ChromaDB indexed) with full-text reading modal and *"Ask Assistant About This"*.
-  4. **Accuracy & Triad**: 100% Groundedness scorecards across 15 benchmark queries.
-* **Workstation Lock**: One-click lock button to securely return to the Patient Portal.
+  4. **Search Test Questions**: The 15 questions used to check the rulebook search.
+* **Workstation Lock**: One-click lock button to return to the Patient Portal.
 
 ---
 
-## 🧪 Evaluation & RAG Triad Benchmark
+## 🧪 Search Check
 
-Evaluated across **15 standardized benchmark queries** covering all 12 healthcare protocols, adversarial jailbreaks, and out-of-scope edge cases:
-
-| Metric | Score | Industry Benchmark | Status |
-| :--- | :---: | :---: | :---: |
-| **Context Relevance** | **1.00** | $\ge 0.80$ | 🟢 **Optimal Retrieval** |
-| **Groundedness (Zero Hallucination)** | **1.00** | $\ge 0.95$ | 🟢 **100% Policy Grounded** |
-| **Answer Relevance** | **1.00** | $\ge 0.85$ | 🟢 **Direct & Actionable** |
+`evaluate_rag_triad.py` sends 15 test questions to the rulebook search and prints the top document and similarity for each, so a person can review them. Groundedness and answer quality are **not measured yet**.
 
 ---
 
@@ -162,12 +154,12 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Run Automated 24-Test Suite
+### 3. Run the Tests
 ```bash
 python3 -m pytest
 ```
 
-### 4. Run RAG Triad Accuracy Benchmark
+### 4. Run the Search Check
 ```bash
 python3 evaluate_rag_triad.py
 ```
@@ -193,7 +185,7 @@ Open your browser at **[http://127.0.0.1:8000](http://127.0.0.1:8000)**
 | `GET` | `/patient-triage/{record_id}` | Fetch vitals, duration, risk score, and ICU escalation status |
 | `GET` | `/api/dataset` | Retrieve full 50-patient admissions dataset with statistics |
 | `GET` | `/api/guidelines` | Fetch all 12 indexed hospital clinical protocol documents |
-| `GET` | `/api/triad-metrics` | Retrieve RAG Triad benchmark results and query suite |
+| `GET` | `/api/triad-metrics` | Retrieve the 15 search test questions (no scores) |
 | `GET` | `/health` | System health check and active vector engine metadata |
 | `GET` | `/docs` | Interactive Swagger / OpenAPI documentation |
 
@@ -208,17 +200,17 @@ pulse-ai-copilot/
 ├── chunking.py                 # Fixed-size overlap vs. sentence-based chunking
 ├── rag_core.py                 # ChromaDB vector engine with cosine fallback
 ├── tools.py                    # Mathematical clinical risk score & triage tool
-├── guardrails.py               # DPDP PII regex redaction & jailbreak interception
+├── guardrails.py               # ID masking & jailbreak interception
 ├── graph.py                    # 7-node LangGraph StateGraph engine
 ├── mcp_server.py               # FastMCP tool server implementation
 ├── mcp_client.py               # FastMCP tool client implementation
 ├── resilience_checkpoint.py    # SQLite state checkpointing pause/resume engine
 ├── resilience_retries.py       # Exponential backoff with jitter retry engine
-├── evaluate_rag_triad.py       # 15-query RAG Triad benchmark evaluation
+├── evaluate_rag_triad.py       # 15-question search check
 ├── server.py                   # FastAPI REST backend & static files server
 ├── static/
 │   └── index.html              # 4-Tab dual-perspective command center dashboard
-├── tests/                      # 10 test suites (116 / 116 automated tests passing)
+├── tests/                      # Automated tests (pytest)
 ├── requirements.txt            # Python dependencies
 ├── .gitignore                  # Clean repository ignore patterns
 ├── LICENSE                     # MIT Open Source License

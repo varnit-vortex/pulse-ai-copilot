@@ -8,7 +8,7 @@
 #   2. Intent Router    -> Spots emergencies, then picks Policy Answer, Patient Vitals or Greeting.
 #   3. Clinical RAG     -> Searches the 12 hospital SOP rulebooks in ChromaDB.
 #   4. Patient Triage   -> Checks live patient vitals and calculates ICU risk.
-#   5. Output Guardrail -> Checks truthfulness (groundedness) and saves chat history.
+#   5. Output Guardrail -> Measures word overlap with the rulebook text and saves chat history.
 #   6. Small Talk       -> Answers greetings, thanks and goodbyes without any search.
 #   7. Emergency        -> Tells users with warning signs to get emergency care now.
 # Every worker reads and updates a shared clipboard called "AgentState".
@@ -40,7 +40,7 @@ class AgentState(TypedDict):
     tool_output: Optional[Dict[str, Any]]
     final_response: str
     reasoning_steps: List[str]
-    groundedness_score: float
+    groundedness_score: Optional[float]
     is_blocked: bool
     block_reason: Optional[str]
     turn_count: int
@@ -277,18 +277,21 @@ def patient_triage_node(state: AgentState) -> AgentState:
 # threats with a warning, scores how faithful our reply is to retrieved SOPs,
 # and saves the conversation turn cleanly to a session JSON log file.
 def output_guardrail_node(state: AgentState) -> AgentState:
-    """Verify output groundedness, enforce security blocks, and persist chat history."""
+    """Measure word overlap, enforce security blocks, and persist chat history."""
     reasoning = state.get('reasoning_steps', [])
     if state.get('is_blocked', False):
         state['final_response'] = '🚫 **Security Warning**: Your request contains restricted system override or prompt injection instructions. PulseAI strictly processes healthcare operations and clinical policy queries.\n\n' + EMERGENCY_LINE
-        state['groundedness_score'] = 1.0
+        state['groundedness_score'] = None
         reasoning.append('Node 5 (Output Guardrail): Request blocked with security warning.')
         return state
     resp = state.get('final_response', '')
     retrieved = ' '.join([d.get('content', '') for d in state.get('retrieved_docs', [])])
     score = validate_output_groundedness(resp, retrieved)
     state['groundedness_score'] = score
-    reasoning.append(f'Node 5 (Output Guardrail): Groundedness verified at {score:.2f}')
+    if score is None:
+        reasoning.append('Node 5 (Output Guardrail): No rulebook text used, so word overlap was not measured.')
+    else:
+        reasoning.append(f'Node 5 (Output Guardrail): Word-overlap score {score:.2f}')
     # Warning signs plus a Patient ID or rulebook question: warning first, then the answer
     if state.get('emergency') and state.get('intent') != 'EMERGENCY':
         notice = EMERGENCY_REPLIES[state['emergency']]
@@ -365,7 +368,7 @@ PULSE_APP = build_pulse_graph()
 def new_state(user_query: str, session_id: str) -> AgentState:
     """Return a fresh AgentState holding only the masked query."""
     sanitized, counts = mask_pii(user_query)
-    return {'session_id': session_id, 'sanitized_query': sanitized, 'pii_redacted': counts, 'intent': '', 'emergency': None, 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': 1.0, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
+    return {'session_id': session_id, 'sanitized_query': sanitized, 'pii_redacted': counts, 'intent': '', 'emergency': None, 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': None, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
 
 
 # Function: run_pulse_agent

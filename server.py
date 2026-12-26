@@ -101,13 +101,13 @@ def get_guidelines():
 
 
 # Function: get_triad_metrics
-# What it does: Returns our RAG Triad benchmark queries and macro accuracy metrics
-# for display in the evaluation panel of the dashboard.
+# What it does: Returns the test questions. No quality scores are returned because
+# none are measured.
 @app.get('/api/triad-metrics')
 def get_triad_metrics():
-    """Return benchmark evaluation queries and RAG Triad quality metrics."""
+    """Return the benchmark questions without quality scores."""
     from evaluate_rag_triad import EVAL_BENCHMARK_QUERIES
-    return {'benchmark_queries': EVAL_BENCHMARK_QUERIES, 'context_relevance': 1.0, 'groundedness': 1.0, 'answer_relevance': 1.0, 'accuracy_pct': 100.0}
+    return {'benchmark_queries': EVAL_BENCHMARK_QUERIES, 'note': 'No quality scores are measured yet.'}
 
 
 # Function: serve_dashboard

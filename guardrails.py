@@ -4,12 +4,12 @@
 # Think of this file as the hospital's Security Bouncer & Privacy Shield!
 # Before a patient's message ever reaches the AI or gets saved to logs, this
 # script hides private Indian IDs (Aadhaar, ABHA Health ID, PAN, mobile numbers),
-# catches sneaky "jailbreak" attempts, and double-checks that our AI's final
-# reply didn't make up fake facts.
+# catches sneaky "jailbreak" attempts, and measures how many words of the final
+# reply come from the retrieved guideline text.
 # ==============================================================================
 
 import re
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Optional, Tuple
 
 # Pattern matchers for sensitive Indian IDs and phone numbers
 # (spaces or dashes between digit groups are accepted)
@@ -69,17 +69,17 @@ def detect_prompt_injection(text: str) -> bool:
 
 
 # Function: validate_output_groundedness
-# What it does: Compares the words in our AI's final answer against the real
-# hospital guideline text we retrieved — giving a 0.0 to 1.0 honesty score so
-# we can verify the answer is actually grounded in hospital facts.
-def validate_output_groundedness(response_text: str, retrieved_context: str) -> float:
+# What it does: Compares the words in the final answer with the guideline text we
+# retrieved and gives a scaled 0.0 to 1.0 word-overlap score. It is not a fact
+# check. With no retrieved text there is nothing to measure, so it returns None.
+def validate_output_groundedness(response_text: str, retrieved_context: str) -> Optional[float]:
     """Measure lexical overlap between the generated response and retrieved context."""
     if not retrieved_context:
-        return 1.0
+        return None
     context_words = set(re.findall('\\w+', retrieved_context.lower()))
     resp_words = set(re.findall('\\w+', response_text.lower()))
     if not resp_words:
-        return 1.0
+        return None
     common = resp_words.intersection(context_words)
     score = len(common) / len(resp_words)
     return min(1.0, round(score * 1.5, 2))
