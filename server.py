@@ -11,9 +11,9 @@ import os, time, json
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
-from graph import run_pulse_agent
+from graph import SESSION_ID_PATTERN, run_pulse_agent
 from tools import check_patient_triage_status
 
 app = FastAPI(title='PulseAI Healthcare Operations Copilot', version='2.0.0')
@@ -25,11 +25,12 @@ os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
 # Class: QueryRequest
 # What it represents:
 # A Pydantic checklist enforcing that every `/ask` call sends a valid query
-# string and an optional session_id for conversation tracking.
+# string and an optional session_id for conversation tracking. Unsafe session IDs
+# are rejected with a 422 error because the ID becomes a file name.
 class QueryRequest(BaseModel):
     """Schema validating inbound POST /ask JSON payloads."""
     query: str
-    session_id: Optional[str] = 'pulse_web_user_01'
+    session_id: Optional[str] = Field(default=None, pattern=SESSION_ID_PATTERN)
 
 
 # Function: log_requests
@@ -62,7 +63,7 @@ def health_check():
 @app.post('/ask')
 def ask_pulse_copilot(req: QueryRequest):
     """Invoke the PulseAI LangGraph workflow and return the grounded JSON response."""
-    result = run_pulse_agent(user_query=req.query, session_id=req.session_id)
+    result = run_pulse_agent(user_query=req.query, session_id=req.session_id or 'pulse_web_user_01')
     return {'status': 'success', 'session_id': result.get('session_id'), 'sanitized_query': result.get('sanitized_query'), 'pii_redacted': result.get('pii_redacted'), 'intent': result.get('intent'), 'response': result.get('final_response'), 'reasoning_steps': result.get('reasoning_steps'), 'groundedness_score': result.get('groundedness_score'), 'turn_count': result.get('turn_count')}
 
 

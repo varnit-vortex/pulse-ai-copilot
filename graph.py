@@ -23,6 +23,21 @@ from knowledge_base import KB_DOCUMENTS, FALLBACK_THRESHOLD
 from rag_core import get_rag_core
 
 
+CONVERSATION_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'conversations')
+# Session IDs become file names, so only these characters are allowed (no dots or slashes)
+SESSION_ID_PATTERN = r'^[A-Za-z0-9_-]{1,64}$'
+
+
+# Function: conversation_path
+# What it does: Returns the chat file for a session, refusing any ID that could
+# point outside the chat folder.
+def conversation_path(session_id: str) -> str:
+    """Return the chat history path, or raise ValueError for an unsafe session ID."""
+    if not isinstance(session_id, str) or not re.fullmatch(SESSION_ID_PATTERN, session_id) or session_id.endswith('\n'):
+        raise ValueError('session_id must be 1-64 letters, digits, hyphens or underscores')
+    return os.path.join(CONVERSATION_DIR, f'{session_id}.json')
+
+
 # Class: AgentState
 # What it represents:
 # Think of this as a shared hospital clipboard that travels from node to node.
@@ -298,10 +313,8 @@ def output_guardrail_node(state: AgentState) -> AgentState:
         has_answer = state.get('tool_output') or state.get('retrieved_docs')
         state['final_response'] = f'{notice}\n\n---\n\n{resp}' if has_answer else notice
         reasoning.append('Node 5 (Output Guardrail): Emergency guidance placed first.')
-    sid = state.get('session_id', 'default_session')
-    conv_dir = os.path.join(os.path.dirname(__file__), 'data/conversations')
-    os.makedirs(conv_dir, exist_ok=True)
-    conv_file = os.path.join(conv_dir, f'{sid}.json')
+    conv_file = conversation_path(state.get('session_id', 'default_session'))
+    os.makedirs(CONVERSATION_DIR, exist_ok=True)
     history = []
     if os.path.exists(conv_file):
         try:
@@ -367,6 +380,7 @@ PULSE_APP = build_pulse_graph()
 # before the graph runs, so no node, log or checkpoint ever receives the raw text.
 def new_state(user_query: str, session_id: str) -> AgentState:
     """Return a fresh AgentState holding only the masked query."""
+    conversation_path(session_id)  # reject an unsafe ID before doing any work
     sanitized, counts = mask_pii(user_query)
     return {'session_id': session_id, 'sanitized_query': sanitized, 'pii_redacted': counts, 'intent': '', 'emergency': None, 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': None, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
 
