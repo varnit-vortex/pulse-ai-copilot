@@ -3,13 +3,14 @@
 # What this file does in plain English:
 # This file is the "Air Traffic Controller" of PulseAI!
 # Using LangGraph (a framework for building multi-step AI workflows), it connects
-# 6 specialized workers like stations on a factory assembly line:
+# 7 specialized workers like stations on a factory assembly line:
 #   1. Input Guardrail  -> Hides private Indian IDs and blocks prompt hackers.
-#   2. Intent Router    -> Decides between a Policy Answer, Patient Vitals, or a short Greeting.
+#   2. Intent Router    -> Spots emergencies, then picks Policy Answer, Patient Vitals or Greeting.
 #   3. Clinical RAG     -> Searches the 12 hospital SOP rulebooks in ChromaDB.
 #   4. Patient Triage   -> Checks live patient vitals and calculates ICU risk.
 #   5. Output Guardrail -> Checks truthfulness (groundedness) and saves chat history.
 #   6. Small Talk       -> Answers greetings, thanks and goodbyes without any search.
+#   7. Emergency        -> Tells users with warning signs to get emergency care now.
 # Every worker reads and updates a shared clipboard called "AgentState".
 # ==============================================================================
 
@@ -34,6 +35,7 @@ class AgentState(TypedDict):
     sanitized_query: str
     pii_redacted: Dict[str, int]
     intent: str
+    emergency: Optional[str]
     patient_id: Optional[str]
     retrieved_docs: List[Dict[str, Any]]
     tool_output: Optional[Dict[str, Any]]
@@ -102,19 +104,88 @@ def classify_small_talk(text: str) -> Optional[str]:
     return None
 
 
+# Warning signs that must always get the emergency reply. This is a word list, not a
+# diagnosis: when in doubt it matches, because a false alarm is safer than a miss.
+# Keep in sync with the offline JavaScript copy in index.html.
+EMERGENCY_PATTERNS = {
+    'self_harm': [
+        r'suicid(?:e|al)|khudkushi|self ?harm(?:ing)?|better off dead|no reason to live',
+        r'kill(?:ing)? (?:myself|himself|herself|themselves)|(?:harm|harming|hurting|cutting) (?:myself|himself|herself|themselves)',
+        r'(?:want|wants|wanted|going|thinking)(?: [a-z]+){0,3} (?:hurt|cut) (?:myself|himself|herself|themselves)',
+        r'(?:end|ending|take|taking) (?:my|his|her|their) (?:own )?life|(?:want|wants|wanted) to die',
+        r'(?:dont|do not|doesnt|does not) want to (?:live|be alive)|marna chah(?:ta|ti)',
+    ],
+    'medical': [
+        # Chest and heart
+        r'chest(?: [a-z]+){0,2} (?:pains?|hurts?|hurting|aches?|tight|tightness|pressure|heavy|heaviness|discomfort|burning)',
+        r'(?:pains?|aches?|tightness|pressure|heaviness|discomfort|burning)(?: [a-z]+){0,3} chest',
+        r'heart attack|cardiac arrest|heart(?: has)? stopped|no pulse',
+        # Breathing
+        r'(?:cant|cannot|can not|couldnt|unable|not|isnt|struggling|struggles|hard|difficult|difficulty|trouble|problems?|barely|hardly|stopped)(?: [a-z]+){0,2} breath(?:e|ing)?',
+        r'breath(?:ing)?(?: [a-z]+)? (?:difficulty|difficulties|problems?|trouble|issues?)|short(?:ness)? of breath|breathless(?:ness)?',
+        r'gasping|chok(?:ing|ed)|suffocat(?:ing|ed)|turning blue',
+        # Consciousness, seizure, stroke signs
+        r'unconscious|unresponsive|(?:lost|losing) consciousness|passed out|passing out|faint(?:ed|ing)|collapsed?|(?:not|wont|cant|isnt) (?:wake|waking)(?: [a-z]+)? ?up',
+        r'(?:he|she|they|mother|father|mom|dad|baby|child|son|daughter|wife|husband|patient)(?: is| are)? not responding',
+        r'seizures?|convuls(?:ion|ions|ing)|having (?:a fit|fits)',
+        r'(?:heat ?)?stroke|face(?: [a-z]+){0,2} (?:drooping|droopy|numb)|slurr(?:ed|ing)|sudden(?:ly)? (?:numb|numbness|weak|weakness|confusion|confused)|paralys(?:ed|is)',
+        # Bleeding, allergy, poisoning, injury, severe pain
+        r'bleeding|blood loss|(?:vomiting|coughing|throwing|spitting)(?: up)? blood',
+        r'anaphyla(?:xis|ctic)|allergic reaction|(?:throat|tongue|face|lips)(?: [a-z]+){0,2} (?:swelling|swollen|closing)|swollen (?:throat|tongue|face|lips)',
+        r'overdos(?:e|ed|ing)|poison(?:ed|ing)?|(?:too many|too much)(?: [a-z]+)? (?:pills|tablets|medicines?|medication)|swallowed|snake ?bite',
+        r'electrocuted|electric shock|drown(?:ed|ing)|head injury|severe burns?|(?:severe|unbearable|excruciating)(?: [a-z]+){0,2} pain',
+        # Vague but worsening
+        r'worse|worsen(?:ing|ed|s)?|deteriorat(?:ing|ed|es)|not (?:getting|feeling)(?: any)? better|pain(?: [a-z]+){0,2} (?:increasing|unbearable|spreading)',
+        # Asking for urgent help
+        r'(?:this is|its|it is) an emergency|^emergency$|(?:need|call|send)(?: [a-z]+){0,2} ambulance|(?:am|is) dying',
+        # Hinglish
+        r'(?:seene|sine|chhati|chati|chaati)(?: [a-z]+){0,2} (?:dard|jalan)|dil ka daura|behosh|dard(?: [a-z]+){0,2} (?:badh|tez)',
+        r'sa+ns(?: [a-z]+){0,3} (?:nahi|nahin|nhi|takleef|taklif|dikkat|ruk|phool)|(?:takleef|taklif|dikkat)(?: [a-z]+){0,3} sa+ns|khoon(?: [a-z]+){0,2} (?:beh|nikal)',
+    ],
+}
+# Words showing that the user also wants an answer from the rulebooks
+RULEBOOK_WORDS = r'protocols?|polic(?:y|ies)|criteria|guidelines?|procedures?|process|sops?|rules?|timings?|visiting hours|insurance|icu|triag(?:e|ed|ing)'
+EMERGENCY_REPLIES = {
+    'medical': '🚨 **This may be an emergency. Please get medical help now.**\n\n• Call **112** immediately.\n• **108** is an ambulance number available in most states.\n• Or go to the nearest emergency department.\n\nDo not wait for a reply here. If you are already in the hospital, alert the nearest nurse or doctor. I cannot assess symptoms or give a diagnosis.',
+    'self_harm': '💙 **I am sorry, this sounds very hard. Nobody has to face this alone.**\n\n• If anyone is in immediate danger, call **112** now.\n• To talk to someone, call Tele-MANAS, the mental health helpline, on **14416**.\n\nIf you can, stay with someone you trust. If you are already in the hospital, tell the nearest nurse or doctor. I cannot assess symptoms or give a diagnosis.',
+}
+EMERGENCY_LINE = 'If this is an emergency, call **112** now.'
+
+
+# Function: detect_emergency
+# What it does: Looks for warning signs and returns which emergency reply is needed.
+# It never names a condition; it only decides whether to tell the user to get help.
+def detect_emergency(text: str) -> Optional[str]:
+    """Return 'self_harm' or 'medical' if the text has a warning sign, else None."""
+    cleaned = re.sub('[^a-z0-9]+', ' ', re.sub("['\u2019]", '', text.lower())).strip()
+    for kind, patterns in EMERGENCY_PATTERNS.items():
+        if re.search(rf"\b(?:{'|'.join(patterns)})\b", cleaned):
+            return kind
+    return None
+
+
 # Function: intent_router_node (Node 2)
 # What it does: Reads the cleaned question and acts like a hospital receptionist:
+# warning signs go to Emergency first, unless the user also gave a Patient ID or
+# asked about hospital rules (then the warning is added above the normal answer);
 # if the user mentions a Patient ID (like PLS-PAT-1004) or words like "vitals"
 # or "ward", it routes to Patient Triage; if the whole message is small talk, it
 # routes to Small Talk; otherwise, it routes to Policy RAG.
 def intent_router_node(state: AgentState) -> AgentState:
-    """Classify the cleaned query into PATIENT_TRIAGE, GREETING or CLINICAL_RAG."""
+    """Classify the cleaned query into EMERGENCY, PATIENT_TRIAGE, GREETING or CLINICAL_RAG."""
     if state.get('is_blocked', False):
         return state
     query = state.get('sanitized_query', '')
     reasoning = state.get('reasoning_steps', [])
     pat_match = re.search('PLS-PAT-\\d{4}|PAT-\\d{4}', query, re.IGNORECASE)
-    if pat_match or any((w in query.lower() for w in ['patient status', 'triage status', 'admission status', 'vitals', 'ward'])):
+    emergency = detect_emergency(query)
+    state['emergency'] = emergency
+    wants_rulebook = bool(re.search(rf'\b(?:{RULEBOOK_WORDS})\b', query.lower()))
+    if emergency and not pat_match and not wants_rulebook:
+        state['intent'] = 'EMERGENCY'
+        reasoning.append('Node 2 (Intent Router): Classified as EMERGENCY')
+    # With a warning sign, only an explicit Patient ID may open a patient record
+    elif pat_match or (not emergency and any((w in query.lower() for w in ['patient status', 'triage status', 'admission status', 'vitals', 'ward']))):
         if pat_match:
             pid = pat_match.group(0).upper()
             if not pid.startswith('PLS-'):
@@ -145,7 +216,7 @@ def rag_agent_node(state: AgentState) -> AgentState:
     results = rag.retrieve(query, strategy='sentence', top_k=2)
     if not results or results[0]['similarity'] < FALLBACK_THRESHOLD:
         sim = results[0]['similarity'] if results else 0.0
-        state['final_response'] = "I am very sorry, but I do not have information regarding this inquiry as it is outside PulseAI's clinical guidelines and hospital operations. If you would like to know about our healthcare services, emergency ICU triage criteria, patient admission tracking, or cashless insurance guidelines, please feel free to ask—I would be more than happy to assist you!"
+        state['final_response'] = "I am very sorry, but I do not have information regarding this inquiry as it is outside PulseAI's clinical guidelines and hospital operations. If you would like to know about our healthcare services, emergency ICU triage criteria, patient admission tracking, or cashless insurance guidelines, please feel free to ask—I would be more than happy to assist you!\n\n" + EMERGENCY_LINE
         state['retrieved_docs'] = []
         reasoning.append(f'Node 3 (Clinical RAG): Top similarity {sim:.2f} < Fallback {FALLBACK_THRESHOLD}. Triggered humble out-of-scope fallback.')
     else:
@@ -165,6 +236,18 @@ def small_talk_node(state: AgentState) -> AgentState:
     state['final_response'] = SMALL_TALK_REPLIES[kind]
     state['retrieved_docs'] = []
     state.get('reasoning_steps', []).append(f'Node 6 (Small Talk): Replied to {kind} without retrieval.')
+    return state
+
+
+# Function: emergency_node (Node 7)
+# What it does: Tells the user to get emergency care now. The text is fixed, so it
+# never diagnoses, and no search runs.
+def emergency_node(state: AgentState) -> AgentState:
+    """Return the fixed emergency reply without running retrieval."""
+    kind = state.get('emergency') or 'medical'
+    state['final_response'] = EMERGENCY_REPLIES[kind]
+    state['retrieved_docs'] = []
+    state.get('reasoning_steps', []).append('Node 7 (Emergency): Fixed emergency guidance given without retrieval.')
     return state
 
 
@@ -197,7 +280,7 @@ def output_guardrail_node(state: AgentState) -> AgentState:
     """Verify output groundedness, enforce security blocks, and persist chat history."""
     reasoning = state.get('reasoning_steps', [])
     if state.get('is_blocked', False):
-        state['final_response'] = '🚫 **Security Warning**: Your request contains restricted system override or prompt injection instructions. PulseAI strictly processes healthcare operations and clinical policy queries.'
+        state['final_response'] = '🚫 **Security Warning**: Your request contains restricted system override or prompt injection instructions. PulseAI strictly processes healthcare operations and clinical policy queries.\n\n' + EMERGENCY_LINE
         state['groundedness_score'] = 1.0
         reasoning.append('Node 5 (Output Guardrail): Request blocked with security warning.')
         return state
@@ -206,6 +289,12 @@ def output_guardrail_node(state: AgentState) -> AgentState:
     score = validate_output_groundedness(resp, retrieved)
     state['groundedness_score'] = score
     reasoning.append(f'Node 5 (Output Guardrail): Groundedness verified at {score:.2f}')
+    # Warning signs plus a Patient ID or rulebook question: warning first, then the answer
+    if state.get('emergency') and state.get('intent') != 'EMERGENCY':
+        notice = EMERGENCY_REPLIES[state['emergency']]
+        has_answer = state.get('tool_output') or state.get('retrieved_docs')
+        state['final_response'] = f'{notice}\n\n---\n\n{resp}' if has_answer else notice
+        reasoning.append('Node 5 (Output Guardrail): Emergency guidance placed first.')
     sid = state.get('session_id', 'default_session')
     conv_dir = os.path.join(os.path.dirname(__file__), 'data/conversations')
     os.makedirs(conv_dir, exist_ok=True)
@@ -236,28 +325,32 @@ def route_intent(state: AgentState) -> str:
         return 'patient_triage'
     elif intent == 'GREETING':
         return 'small_talk'
+    elif intent == 'EMERGENCY':
+        return 'emergency'
     else:
         return 'rag_agent'
 
 
 # Function: build_pulse_graph
-# What it does: Wires all 6 stations and conditional arrows together into a
+# What it does: Wires all 7 stations and conditional arrows together into a
 # compiled, runnable LangGraph application.
 def build_pulse_graph():
-    """Assemble and compile the 6-node PulseAI LangGraph StateGraph."""
+    """Assemble and compile the 7-node PulseAI LangGraph StateGraph."""
     workflow = StateGraph(AgentState)
     workflow.add_node('input_guardrail', input_guardrail_node)
     workflow.add_node('intent_router', intent_router_node)
     workflow.add_node('rag_agent', rag_agent_node)
     workflow.add_node('patient_triage', patient_triage_node)
     workflow.add_node('small_talk', small_talk_node)
+    workflow.add_node('emergency', emergency_node)
     workflow.add_node('output_guardrail', output_guardrail_node)
     workflow.set_entry_point('input_guardrail')
     workflow.add_edge('input_guardrail', 'intent_router')
-    workflow.add_conditional_edges('intent_router', route_intent, {'rag_agent': 'rag_agent', 'patient_triage': 'patient_triage', 'small_talk': 'small_talk', 'output_guardrail': 'output_guardrail'})
+    workflow.add_conditional_edges('intent_router', route_intent, {'rag_agent': 'rag_agent', 'patient_triage': 'patient_triage', 'small_talk': 'small_talk', 'emergency': 'emergency', 'output_guardrail': 'output_guardrail'})
     workflow.add_edge('rag_agent', 'output_guardrail')
     workflow.add_edge('patient_triage', 'output_guardrail')
     workflow.add_edge('small_talk', 'output_guardrail')
+    workflow.add_edge('emergency', 'output_guardrail')
     workflow.add_edge('output_guardrail', END)
     return workflow.compile()
 
@@ -271,7 +364,7 @@ PULSE_APP = build_pulse_graph()
 # compiled PulseAI graph and get back the full response and reasoning steps.
 def run_pulse_agent(user_query: str, session_id: str='pulse_session_001') -> Dict[str, Any]:
     """Invoke the compiled PulseAI workflow with a fresh initial AgentState."""
-    initial_state = {'session_id': session_id, 'user_query': user_query, 'sanitized_query': '', 'pii_redacted': {}, 'intent': '', 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': 1.0, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
+    initial_state = {'session_id': session_id, 'user_query': user_query, 'sanitized_query': '', 'pii_redacted': {}, 'intent': '', 'emergency': None, 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': 1.0, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
     return PULSE_APP.invoke(initial_state)
 
 

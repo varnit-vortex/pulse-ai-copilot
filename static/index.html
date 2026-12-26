@@ -887,6 +887,49 @@
         matched.some(m => new RegExp(`^${SMALL_TALK_PHRASES[kind].source}$`).test(m))) || null;
     }
 
+    // Warning signs: a word list, not a diagnosis. Keep in sync with graph.py.
+    const EMERGENCY_PATTERNS = {
+      self_harm: [
+        /suicid(?:e|al)|khudkushi|self ?harm(?:ing)?|better off dead|no reason to live/,
+        /kill(?:ing)? (?:myself|himself|herself|themselves)|(?:harm|harming|hurting|cutting) (?:myself|himself|herself|themselves)/,
+        /(?:want|wants|wanted|going|thinking)(?: [a-z]+){0,3} (?:hurt|cut) (?:myself|himself|herself|themselves)/,
+        /(?:end|ending|take|taking) (?:my|his|her|their) (?:own )?life|(?:want|wants|wanted) to die/,
+        /(?:dont|do not|doesnt|does not) want to (?:live|be alive)|marna chah(?:ta|ti)/,
+      ],
+      medical: [
+        /chest(?: [a-z]+){0,2} (?:pains?|hurts?|hurting|aches?|tight|tightness|pressure|heavy|heaviness|discomfort|burning)/,
+        /(?:pains?|aches?|tightness|pressure|heaviness|discomfort|burning)(?: [a-z]+){0,3} chest/,
+        /heart attack|cardiac arrest|heart(?: has)? stopped|no pulse/,
+        /(?:cant|cannot|can not|couldnt|unable|not|isnt|struggling|struggles|hard|difficult|difficulty|trouble|problems?|barely|hardly|stopped)(?: [a-z]+){0,2} breath(?:e|ing)?/,
+        /breath(?:ing)?(?: [a-z]+)? (?:difficulty|difficulties|problems?|trouble|issues?)|short(?:ness)? of breath|breathless(?:ness)?/,
+        /gasping|chok(?:ing|ed)|suffocat(?:ing|ed)|turning blue/,
+        /unconscious|unresponsive|(?:lost|losing) consciousness|passed out|passing out|faint(?:ed|ing)|collapsed?|(?:not|wont|cant|isnt) (?:wake|waking)(?: [a-z]+)? ?up/,
+        /(?:he|she|they|mother|father|mom|dad|baby|child|son|daughter|wife|husband|patient)(?: is| are)? not responding/,
+        /seizures?|convuls(?:ion|ions|ing)|having (?:a fit|fits)/,
+        /(?:heat ?)?stroke|face(?: [a-z]+){0,2} (?:drooping|droopy|numb)|slurr(?:ed|ing)|sudden(?:ly)? (?:numb|numbness|weak|weakness|confusion|confused)|paralys(?:ed|is)/,
+        /bleeding|blood loss|(?:vomiting|coughing|throwing|spitting)(?: up)? blood/,
+        /anaphyla(?:xis|ctic)|allergic reaction|(?:throat|tongue|face|lips)(?: [a-z]+){0,2} (?:swelling|swollen|closing)|swollen (?:throat|tongue|face|lips)/,
+        /overdos(?:e|ed|ing)|poison(?:ed|ing)?|(?:too many|too much)(?: [a-z]+)? (?:pills|tablets|medicines?|medication)|swallowed|snake ?bite/,
+        /electrocuted|electric shock|drown(?:ed|ing)|head injury|severe burns?|(?:severe|unbearable|excruciating)(?: [a-z]+){0,2} pain/,
+        /worse|worsen(?:ing|ed|s)?|deteriorat(?:ing|ed|es)|not (?:getting|feeling)(?: any)? better|pain(?: [a-z]+){0,2} (?:increasing|unbearable|spreading)/,
+        /(?:this is|its|it is) an emergency|^emergency$|(?:need|call|send)(?: [a-z]+){0,2} ambulance|(?:am|is) dying/,
+        /(?:seene|sine|chhati|chati|chaati)(?: [a-z]+){0,2} (?:dard|jalan)|dil ka daura|behosh|dard(?: [a-z]+){0,2} (?:badh|tez)/,
+        /sa+ns(?: [a-z]+){0,3} (?:nahi|nahin|nhi|takleef|taklif|dikkat|ruk|phool)|(?:takleef|taklif|dikkat)(?: [a-z]+){0,3} sa+ns|khoon(?: [a-z]+){0,2} (?:beh|nikal)/,
+      ],
+    };
+    const RULEBOOK_WORDS = /\b(?:protocols?|polic(?:y|ies)|criteria|guidelines?|procedures?|process|sops?|rules?|timings?|visiting hours|insurance|icu|triag(?:e|ed|ing))\b/;
+    const EMERGENCY_REPLIES = {
+      medical: "🚨 **This may be an emergency. Please get medical help now.**\n\n• Call **112** immediately.\n• **108** is an ambulance number available in most states.\n• Or go to the nearest emergency department.\n\nDo not wait for a reply here. If you are already in the hospital, alert the nearest nurse or doctor. I cannot assess symptoms or give a diagnosis.",
+      self_harm: "💙 **I am sorry, this sounds very hard. Nobody has to face this alone.**\n\n• If anyone is in immediate danger, call **112** now.\n• To talk to someone, call Tele-MANAS, the mental health helpline, on **14416**.\n\nIf you can, stay with someone you trust. If you are already in the hospital, tell the nearest nurse or doctor. I cannot assess symptoms or give a diagnosis.",
+    };
+    const EMERGENCY_LINE = "If this is an emergency, call **112** now.";
+
+    function detectEmergency(text) {
+      const cleaned = text.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+      return Object.keys(EMERGENCY_PATTERNS).find(kind =>
+        new RegExp(`\\b(?:${EMERGENCY_PATTERNS[kind].map(r => r.source).join("|")})\\b`).test(cleaned)) || null;
+    }
+
     async function simulateClientSideAsk(query) {
       let sanitized = query;
       let piiCounts = { aadhaar: 0, abha: 0, pan: 0, phone: 0 };
@@ -916,7 +959,7 @@
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
           groundedness_score: 1.0,
-          response: "🚫 **Security Warning**: Your request contains restricted system override or prompt injection instructions. PulseAI strictly processes healthcare operations and clinical policy queries.",
+          response: "🚫 **Security Warning**: Your request contains restricted system override or prompt injection instructions. PulseAI strictly processes healthcare operations and clinical policy queries.\n\n" + EMERGENCY_LINE,
           reasoning_steps: [
             `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=True`,
             "Node 5 (Output Guardrail): Request blocked with security warning."
@@ -925,7 +968,25 @@
       }
 
       const patMatch = sanitized.match(/PLS-PAT-\d{4}|PAT-\d{4}/i);
-      if (patMatch || /patient status|triage status|vitals|ward|admission status/i.test(lower)) {
+      const emergency = detectEmergency(sanitized);
+      const emergencyPrefix = emergency ? `${EMERGENCY_REPLIES[emergency]}\n\n---\n\n` : "";
+      const emergencyResult = () => ({
+        status: "success",
+        intent: "EMERGENCY",
+        sanitized_query: sanitized,
+        pii_redacted: piiCounts,
+        groundedness_score: 1.0,
+        response: EMERGENCY_REPLIES[emergency],
+        reasoning_steps: [
+          `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=False`,
+          "Node 2 (Intent Router): Classified as EMERGENCY",
+          "Node 7 (Emergency): Fixed emergency guidance given without retrieval.",
+          "Node 5 (Output Guardrail): Groundedness verified at 1.00"
+        ]
+      });
+      if (emergency && !patMatch && !RULEBOOK_WORDS.test(lower)) return emergencyResult();
+
+      if (patMatch || (!emergency && /patient status|triage status|vitals|ward|admission status/i.test(lower))) {
         let pid = patMatch ? patMatch[0].toUpperCase() : "PLS-PAT-1004";
         if (!pid.startsWith("PLS-")) pid = "PLS-" + pid;
         
@@ -941,7 +1002,7 @@
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
           groundedness_score: 1.0,
-          response: `🏥 **PulseAI Patient Triage & Clinical Summary**\n\n• **Patient Record**: \`${p.record_id}\` (${p.patient_name})\n• **Department & Diagnosis**: ${p.department} — *${p.diagnosis}*\n• **Admission Status**: ${p.status} (${p.assigned_ward})\n• **Current Vitals**: SpO2: **${p.sp_o2_percentage}%** | HR: **${p.heart_rate_bpm} bpm** | BP: **${p.systolic_bp_mmhg} mmHg**\n• **Duration Admitted**: ${p.days_admitted} days\n• **Critical ICU Review Flag**: ${critStr}\n• **Clinical Risk Score**: **\`${p.risk_score.toFixed(4)} / 1.0000\`** *(ICU Threshold: 0.65)*\n\n**Status**: ${escalateStr}\n**Action**: ${actionStr}`,
+          response: emergencyPrefix + `🏥 **PulseAI Patient Triage & Clinical Summary**\n\n• **Patient Record**: \`${p.record_id}\` (${p.patient_name})\n• **Department & Diagnosis**: ${p.department} — *${p.diagnosis}*\n• **Admission Status**: ${p.status} (${p.assigned_ward})\n• **Current Vitals**: SpO2: **${p.sp_o2_percentage}%** | HR: **${p.heart_rate_bpm} bpm** | BP: **${p.systolic_bp_mmhg} mmHg**\n• **Duration Admitted**: ${p.days_admitted} days\n• **Critical ICU Review Flag**: ${critStr}\n• **Clinical Risk Score**: **\`${p.risk_score.toFixed(4)} / 1.0000\`** *(ICU Threshold: 0.65)*\n\n**Status**: ${escalateStr}\n**Action**: ${actionStr}`,
           reasoning_steps: [
             `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=False`,
             `Node 2 (Intent Router): Classified as PATIENT_TRIAGE for ${pid}`,
@@ -990,7 +1051,7 @@
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
           groundedness_score: 0.94,
-          response: `According to PulseAI Clinical Protocol (${matchedDoc.doc_id} - ${matchedDoc.title}):\n\n${matchedDoc.content}\n\nPlease let me know if you require further assistance regarding clinical admission or medical guidelines.`,
+          response: emergencyPrefix + `According to PulseAI Clinical Protocol (${matchedDoc.doc_id} - ${matchedDoc.title}):\n\n${matchedDoc.content}\n\nPlease let me know if you require further assistance regarding clinical admission or medical guidelines.`,
           reasoning_steps: [
             `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=False`,
             "Node 2 (Intent Router): Classified as CLINICAL_RAG",
@@ -1000,13 +1061,14 @@
         };
       }
 
+      if (emergency) return emergencyResult();
       return {
         status: "success",
         intent: "CLINICAL_RAG",
         sanitized_query: sanitized,
         pii_redacted: piiCounts,
         groundedness_score: 1.0,
-        response: "I am very sorry, but I do not have information regarding this inquiry as it is outside PulseAI's clinical guidelines and hospital operations. If you would like to know about our healthcare services, emergency ICU triage criteria, patient admission tracking, or cashless insurance guidelines, please feel free to ask—I would be more than happy to assist you!",
+        response: "I am very sorry, but I do not have information regarding this inquiry as it is outside PulseAI's clinical guidelines and hospital operations. If you would like to know about our healthcare services, emergency ICU triage criteria, patient admission tracking, or cashless insurance guidelines, please feel free to ask—I would be more than happy to assist you!\n\n" + EMERGENCY_LINE,
         reasoning_steps: [
           "Node 1 (Input Guardrail): PII Masked=0 entities. Injection Detected=False",
           "Node 2 (Intent Router): Classified as CLINICAL_RAG",

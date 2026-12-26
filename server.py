@@ -3,7 +3,7 @@
 # What this file does in plain English:
 # This is PulseAI's FastAPI Web Server (the hospital's front reception desk)!
 # It listens for incoming web/API requests, logs response latency to a trace
-# file, validates inputs with Pydantic, triggers our 6-node LangGraph workflow
+# file, validates inputs with Pydantic, triggers our 7-node LangGraph workflow
 # on `/ask`, exposes patient triage + guidelines endpoints, and serves the HTML UI.
 # ==============================================================================
 
@@ -57,7 +57,7 @@ def health_check():
 
 
 # Function: ask_pulse_copilot
-# What it does: Main AI endpoint — sends the user's question through our 6-node
+# What it does: Main AI endpoint — sends the user's question through our 7-node
 # LangGraph pipeline and returns the grounded reply, masked query, and trace steps.
 @app.post('/ask')
 def ask_pulse_copilot(req: QueryRequest):

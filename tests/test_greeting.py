@@ -44,9 +44,9 @@ def test_greeting_with_question_gets_an_answer(query, doc_id):
 
 
 @pytest.mark.parametrize('query', [
-    'Thanks, but the pain is getting worse',
-    'Hi, I have chest pain',
-    'Hello doctor, help me, I am bleeding',
+    'Thanks, but my bill is wrong',
+    'Hi, my knee hurts',
+    'Hello doctor, help me, I lost my report',
     'Hi मुझे दर्द है',
     'ok',
 ])
