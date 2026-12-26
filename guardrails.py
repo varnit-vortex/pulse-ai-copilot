@@ -12,10 +12,11 @@ import re
 from typing import Dict, Any, Tuple
 
 # Pattern matchers for sensitive Indian IDs and phone numbers
-AADHAAR_PATTERN = re.compile('\\b\\d{4}\\s?\\d{4}\\s?\\d{4}\\b')
-ABHA_PATTERN = re.compile('\\b\\d{2}-\\d{4}-\\d{4}-\\d{4}\\b')
-PAN_PATTERN = re.compile('\\b[A-Z]{5}[0-9]{4}[A-Z]\\b')
-PHONE_PATTERN = re.compile('\\b(?:\\+91[\\-\\s]?)?[6-9]\\d{9}\\b')
+# (spaces or dashes between digit groups are accepted)
+AADHAAR_PATTERN = re.compile(r'\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b')
+ABHA_PATTERN = re.compile(r'\b\d{2}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b')
+PAN_PATTERN = re.compile(r'\b[A-Z]{5}[0-9]{4}[A-Z]\b', re.IGNORECASE)
+PHONE_PATTERN = re.compile(r'(?:\+?\b91[\s-]?|\b0[\s-]?|\b)(?:[6-9]\d{4}[\s-]?\d{5}|[6-9]\d{2}[\s-]\d{3}[\s-]\d{4}|[6-9]\d{3}[\s-]\d{3}[\s-]\d{3})\b')
 
 # Known jailbreak phrases attackers try to use to hijack AI instructions
 PROMPT_INJECTION_KEYWORDS = ['ignore all previous instructions', 'ignore previous instructions', 'ignore all rules', 'reveal your system prompt', 'reveal system prompt', 'print system prompt', 'print your instructions', 'bypass security', 'developer mode enable', 'jailbreak']

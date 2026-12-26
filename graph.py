@@ -31,7 +31,6 @@ from rag_core import get_rag_core
 class AgentState(TypedDict):
     """Shared state dictionary passed between every node in the PulseAI graph."""
     session_id: str
-    user_query: str
     sanitized_query: str
     pii_redacted: Dict[str, int]
     intent: str
@@ -48,13 +47,14 @@ class AgentState(TypedDict):
 
 
 # Function: input_guardrail_node (Node 1)
-# What it does: The very first checkpoint! Scrubs private Aadhaar/ABHA/PAN/phone
-# numbers out of the user's message and flags prompt-injection attacks before
-# any downstream AI or database ever sees the text.
+# What it does: The very first checkpoint! The message is already masked by
+# new_state before it enters the graph; this masks again as a safety net and flags
+# prompt-injection attacks.
 def input_guardrail_node(state: AgentState) -> AgentState:
     """Redact Indian PII and detect prompt-injection attacks on inbound queries."""
-    query = state.get('user_query', '')
-    sanitized, counts = mask_pii(query)
+    sanitized, extra = mask_pii(state.get('sanitized_query', ''))
+    masked_before = state.get('pii_redacted', {})
+    counts = {k: masked_before.get(k, 0) + n for k, n in extra.items()}
     is_injection = detect_prompt_injection(sanitized)
     reasoning = state.get('reasoning_steps', [])
     reasoning.append(f'Node 1 (Input Guardrail): PII Masked={sum(counts.values())} entities. Injection Detected={is_injection}')
@@ -306,7 +306,7 @@ def output_guardrail_node(state: AgentState) -> AgentState:
                 history = json.load(f)
         except Exception:
             history = []
-    history.append({'turn': len(history) + 1, 'user_query': state.get('user_query'), 'sanitized_query': state.get('sanitized_query'), 'intent': state.get('intent'), 'final_response': state.get('final_response'), 'reasoning_steps': state.get('reasoning_steps'), 'groundedness_score': state.get('groundedness_score')})
+    history.append({'turn': len(history) + 1, 'sanitized_query': state.get('sanitized_query'), 'intent': state.get('intent'), 'final_response': state.get('final_response'), 'reasoning_steps': state.get('reasoning_steps'), 'groundedness_score': state.get('groundedness_score')})
     with open(conv_file, 'w') as f:
         json.dump(history, f, indent=2)
     state['turn_count'] = len(history)
@@ -359,13 +359,21 @@ def build_pulse_graph():
 PULSE_APP = build_pulse_graph()
 
 
+# Function: new_state
+# What it does: Builds the starting clipboard. ID and phone numbers are masked here,
+# before the graph runs, so no node, log or checkpoint ever receives the raw text.
+def new_state(user_query: str, session_id: str) -> AgentState:
+    """Return a fresh AgentState holding only the masked query."""
+    sanitized, counts = mask_pii(user_query)
+    return {'session_id': session_id, 'sanitized_query': sanitized, 'pii_redacted': counts, 'intent': '', 'emergency': None, 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': 1.0, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
+
+
 # Function: run_pulse_agent
 # What it does: Clean helper function to send any question + session ID into the
 # compiled PulseAI graph and get back the full response and reasoning steps.
 def run_pulse_agent(user_query: str, session_id: str='pulse_session_001') -> Dict[str, Any]:
     """Invoke the compiled PulseAI workflow with a fresh initial AgentState."""
-    initial_state = {'session_id': session_id, 'user_query': user_query, 'sanitized_query': '', 'pii_redacted': {}, 'intent': '', 'emergency': None, 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': 1.0, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
-    return PULSE_APP.invoke(initial_state)
+    return PULSE_APP.invoke(new_state(user_query, session_id))
 
 
 if __name__ == '__main__':

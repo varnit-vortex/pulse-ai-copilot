@@ -946,21 +946,21 @@
       let sanitized = query;
       let piiCounts = { aadhaar: 0, abha: 0, pan: 0, phone: 0 };
 
-      const aadhaarMatches = sanitized.match(/\b\d{4}\s\d{4}\s\d{4}\b/g) || [];
-      piiCounts.aadhaar = aadhaarMatches.length;
-      sanitized = sanitized.replace(/\b\d{4}\s\d{4}\s\d{4}\b/g, "[AADHAAR_REDACTED]");
-
-      const abhaMatches = sanitized.match(/\b\d{2}-\d{4}-\d{4}-\d{4}\b/g) || [];
+      const abhaMatches = sanitized.match(/\b\d{2}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g) || [];
       piiCounts.abha = abhaMatches.length;
-      sanitized = sanitized.replace(/\b\d{2}-\d{4}-\d{4}-\d{4}\b/g, "[ABHA_REDACTED]");
+      sanitized = sanitized.replace(/\b\d{2}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[ABHA_REDACTED]");
+
+      const aadhaarMatches = sanitized.match(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g) || [];
+      piiCounts.aadhaar = aadhaarMatches.length;
+      sanitized = sanitized.replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[AADHAAR_REDACTED]");
 
       const panMatches = sanitized.match(/\b[A-Z]{5}[0-9]{4}[A-Z]{1}\b/gi) || [];
       piiCounts.pan = panMatches.length;
       sanitized = sanitized.replace(/\b[A-Z]{5}[0-9]{4}[A-Z]{1}\b/gi, "[PAN_REDACTED]");
 
-      const phoneMatches = sanitized.match(/\b(?:\+91[\-\s]?)?[6789]\d{9}\b/g) || [];
+      const phoneMatches = sanitized.match(/(?:\+?\b91[\s-]?|\b0[\s-]?|\b)(?:[6-9]\d{4}[\s-]?\d{5}|[6-9]\d{2}[\s-]\d{3}[\s-]\d{4}|[6-9]\d{3}[\s-]\d{3}[\s-]\d{3})\b/g) || [];
       piiCounts.phone = phoneMatches.length;
-      sanitized = sanitized.replace(/\b(?:\+91[\-\s]?)?[6789]\d{9}\b/g, "[PHONE_REDACTED]");
+      sanitized = sanitized.replace(/(?:\+?\b91[\s-]?|\b0[\s-]?|\b)(?:[6-9]\d{4}[\s-]?\d{5}|[6-9]\d{2}[\s-]\d{3}[\s-]\d{4}|[6-9]\d{3}[\s-]\d{3}[\s-]\d{3})\b/g, "[PHONE_REDACTED]");
 
       const lower = sanitized.toLowerCase();
       const isInjection = detectPromptInjection(lower);

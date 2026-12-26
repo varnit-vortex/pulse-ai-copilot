@@ -10,7 +10,7 @@
 import os, json
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.sqlite import SqliteSaver
-from graph import AgentState, input_guardrail_node, intent_router_node, rag_agent_node, patient_triage_node, small_talk_node, emergency_node, output_guardrail_node, route_intent
+from graph import AgentState, new_state, input_guardrail_node, intent_router_node, rag_agent_node, patient_triage_node, small_talk_node, emergency_node, output_guardrail_node, route_intent
 
 DB_PATH = os.path.join(os.path.dirname(__file__), 'data', 'checkpoints.sqlite')
 
@@ -48,7 +48,7 @@ def run_checkpoint_interruption_demo():
     app = workflow.compile(checkpointer=checkpointer, interrupt_before=['rag_agent'])
     thread_id = 'pulse_icu_incident_session_101'
     config = {'configurable': {'thread_id': thread_id}}
-    initial_state = {'session_id': thread_id, 'user_query': 'My Aadhaar is 9876 5432 1098. What is the ICU triage bed allocation criteria?', 'sanitized_query': '', 'pii_redacted': {}, 'intent': '', 'emergency': None, 'patient_id': None, 'retrieved_docs': [], 'tool_output': None, 'final_response': '', 'reasoning_steps': [], 'groundedness_score': 1.0, 'is_blocked': False, 'block_reason': None, 'turn_count': 1}
+    initial_state = new_state('My Aadhaar is 9876 5432 1098. What is the ICU triage bed allocation criteria?', thread_id)
     print(f"\n[PHASE 1] Initial invocation with thread_id='{thread_id}' (Pauses before Node 3)...")
     res1 = app.invoke(initial_state, config=config)
     snapshot = app.get_state(config)
