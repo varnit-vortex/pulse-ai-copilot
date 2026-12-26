@@ -946,7 +946,7 @@
           intent: "GUARDRAIL_BLOCKED",
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
-          groundedness_score: null,
+          word_overlap_ratio: null,
           response: "🚫 **Security Warning**: Your request contains restricted system override or prompt injection instructions. PulseAI strictly processes healthcare operations and clinical policy queries.\n\n" + EMERGENCY_LINE,
           reasoning_steps: [
             `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=True`,
@@ -963,7 +963,7 @@
         intent: "EMERGENCY",
         sanitized_query: sanitized,
         pii_redacted: piiCounts,
-        groundedness_score: null,
+        word_overlap_ratio: null,
         response: EMERGENCY_REPLIES[emergency],
         reasoning_steps: [
           `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=False`,
@@ -989,7 +989,7 @@
           intent: "PATIENT_TRIAGE",
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
-          groundedness_score: null,
+          word_overlap_ratio: null,
           response: emergencyPrefix + `🏥 **PulseAI Patient Triage & Clinical Summary**\n\n• **Patient Record**: \`${p.record_id}\` (${p.patient_name})\n• **Department & Diagnosis**: ${p.department} — *${p.diagnosis}*\n• **Admission Status**: ${p.status} (${p.assigned_ward})\n• **Current Vitals**: SpO2: **${p.sp_o2_percentage}%** | HR: **${p.heart_rate_bpm} bpm** | BP: **${p.systolic_bp_mmhg} mmHg**\n• **Duration Admitted**: ${p.days_admitted} days\n• **Critical ICU Review Flag**: ${critStr}\n• **Clinical Risk Score**: **\`${p.risk_score.toFixed(4)} / 1.0000\`** *(ICU Threshold: 0.65)*\n\n**Status**: ${escalateStr}\n**Action**: ${actionStr}`,
           reasoning_steps: [
             `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=False`,
@@ -1007,7 +1007,7 @@
           intent: "GREETING",
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
-          groundedness_score: null,
+          word_overlap_ratio: null,
           response: SMALL_TALK_REPLIES[smallTalk],
           reasoning_steps: [
             "Node 1 (Input Guardrail): PII Masked=0 entities. Injection Detected=False",
@@ -1038,7 +1038,7 @@
           intent: "CLINICAL_RAG",
           sanitized_query: sanitized,
           pii_redacted: piiCounts,
-          groundedness_score: null,
+          word_overlap_ratio: null,
           response: emergencyPrefix + `According to PulseAI Clinical Protocol (${matchedDoc.doc_id} - ${matchedDoc.title}):\n\n${matchedDoc.content}\n\nPlease let me know if you require further assistance regarding clinical admission or medical guidelines.`,
           reasoning_steps: [
             `Node 1 (Input Guardrail): PII Masked=${Object.values(piiCounts).reduce((a,b)=>a+b,0)} entities. Injection Detected=False`,
@@ -1055,7 +1055,7 @@
         intent: "CLINICAL_RAG",
         sanitized_query: sanitized,
         pii_redacted: piiCounts,
-        groundedness_score: null,
+        word_overlap_ratio: null,
         response: "I am very sorry, but I do not have information regarding this inquiry as it is outside PulseAI's clinical guidelines and hospital operations. If you would like to know about our healthcare services, emergency ICU triage criteria, patient admission tracking, or cashless insurance guidelines, please feel free to ask—I would be more than happy to assist you!\n\n" + EMERGENCY_LINE,
         reasoning_steps: [
           "Node 1 (Input Guardrail): PII Masked=0 entities. Injection Detected=False",

@@ -68,11 +68,12 @@ def detect_prompt_injection(text: str) -> bool:
     return any(p.search(cleaned) for p in PROMPT_INJECTION_PATTERNS)
 
 
-# Function: validate_output_groundedness
+# Function: measure_word_overlap
 # What it does: Compares the words in the final answer with the guideline text we
-# retrieved and gives a scaled 0.0 to 1.0 word-overlap score. It is not a fact
-# check. With no retrieved text there is nothing to measure, so it returns None.
-def validate_output_groundedness(response_text: str, retrieved_context: str) -> Optional[float]:
+# retrieved and returns the share of the reply's unique words that also appear in
+# that text (0.0 to 1.0). It is not a fact check. With no retrieved text there is
+# nothing to measure, so it returns None.
+def measure_word_overlap(response_text: str, retrieved_context: str) -> Optional[float]:
     """Measure lexical overlap between the generated response and retrieved context."""
     if not retrieved_context:
         return None
@@ -81,5 +82,4 @@ def validate_output_groundedness(response_text: str, retrieved_context: str) -> 
     if not resp_words:
         return None
     common = resp_words.intersection(context_words)
-    score = len(common) / len(resp_words)
-    return min(1.0, round(score * 1.5, 2))
+    return round(len(common) / len(resp_words), 2)

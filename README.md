@@ -30,7 +30,7 @@
 * **`patient_triage`**: Looks up a sample patient's record and runs the continuous clinical risk formula.
 * **`small_talk`**: Gives short replies to greetings, thanks, and goodbyes without retrieval. A greeting with a question attached follows the normal flow.
 * **`emergency`**: Tells users who mention warning signs to call **112** or go to the nearest emergency department, using fixed text with no retrieval and no diagnosis. Detection is a word list, so it can miss some wordings and needs clinical review before real patient use.
-* **`output_guardrail`**: Measures word overlap between the reply and the retrieved text (not a fact check) and saves the masked chat history.
+* **`output_guardrail`**: Measures `word_overlap_ratio`, the share of the reply's unique words found in the retrieved text (not a fact check), and saves the masked chat history.
 
 ### 2. 🏥 Autonomous Patient Triage & ICU Escalation
 * Shows each sample patient's **$\text{SpO}_2$**, **Heart Rate**, **Systolic BP**, and **Days Admitted**. The data is generated, not live.
@@ -80,7 +80,7 @@ flowchart TD
     Node7 --> Node5
 
     subgraph Output_and_Persistence [📄 Output & Persistence Layer]
-        Node5 --> Overlap[Word-Overlap Score]
+        Node5 --> Overlap[Word-Overlap Ratio]
         Overlap --> ChatLog[(Masked Chat History)]
         ChatLog --> Response([Reply + Reasoning Trace])
     end

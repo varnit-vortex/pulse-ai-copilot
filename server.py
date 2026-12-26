@@ -64,7 +64,7 @@ def health_check():
 def ask_pulse_copilot(req: QueryRequest):
     """Invoke the PulseAI LangGraph workflow and return the grounded JSON response."""
     result = run_pulse_agent(user_query=req.query, session_id=req.session_id or 'pulse_web_user_01')
-    return {'status': 'success', 'session_id': result.get('session_id'), 'sanitized_query': result.get('sanitized_query'), 'pii_redacted': result.get('pii_redacted'), 'intent': result.get('intent'), 'response': result.get('final_response'), 'reasoning_steps': result.get('reasoning_steps'), 'groundedness_score': result.get('groundedness_score'), 'turn_count': result.get('turn_count')}
+    return {'status': 'success', 'session_id': result.get('session_id'), 'sanitized_query': result.get('sanitized_query'), 'pii_redacted': result.get('pii_redacted'), 'intent': result.get('intent'), 'response': result.get('final_response'), 'reasoning_steps': result.get('reasoning_steps'), 'word_overlap_ratio': result.get('word_overlap_ratio'), 'turn_count': result.get('turn_count')}
 
 
 # Function: get_patient_triage
