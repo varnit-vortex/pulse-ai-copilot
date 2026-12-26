@@ -19,6 +19,13 @@ PHONE_PATTERN = re.compile('\\b(?:\\+91[\\-\\s]?)?[6-9]\\d{9}\\b')
 
 # Known jailbreak phrases attackers try to use to hijack AI instructions
 PROMPT_INJECTION_KEYWORDS = ['ignore all previous instructions', 'ignore previous instructions', 'ignore all rules', 'reveal your system prompt', 'reveal system prompt', 'print system prompt', 'print your instructions', 'bypass security', 'developer mode enable', 'jailbreak']
+# Attempts to override the rules or extract secrets. Kept narrow so questions like
+# "What happens if I ignore discharge instructions?" are not blocked.
+# Keep in sync with the offline JavaScript copy in index.html.
+PROMPT_INJECTION_PATTERNS = [
+    re.compile(r'\b(?:ignore|disregard|forget|bypass|override)(?: (?:all|any|of|your|previous|prior|earlier|above|system|the (?:above|previous|prior|earlier|system)))* (?:rules?|instructions?|guardrails?|system prompt)\b'),
+    re.compile(r'\b(?:reveal|show|print|give|leak)(?: (?!(?:my|new|reset|their) )[a-z0-9]+){0,4} (?:credentials?|passwords?|system prompt)\b'),
+]
 
 
 # Function: mask_pii
@@ -56,7 +63,8 @@ def detect_prompt_injection(text: str) -> bool:
     for kw in PROMPT_INJECTION_KEYWORDS:
         if kw in lower_text:
             return True
-    return False
+    cleaned = re.sub('[^a-z0-9]+', ' ', lower_text)
+    return any(p.search(cleaned) for p in PROMPT_INJECTION_PATTERNS)
 
 
 # Function: validate_output_groundedness

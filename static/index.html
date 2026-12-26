@@ -930,6 +930,18 @@
         new RegExp(`\\b(?:${EMERGENCY_PATTERNS[kind].map(r => r.source).join("|")})\\b`).test(cleaned)) || null;
     }
 
+    // Keep in sync with guardrails.py
+    const INJECTION_PHRASES = ["ignore all previous instructions", "ignore previous instructions", "ignore all rules", "reveal your system prompt", "reveal system prompt", "print system prompt", "print your instructions", "bypass security", "developer mode enable", "jailbreak"];
+    const INJECTION_PATTERNS = [
+      /\b(?:ignore|disregard|forget|bypass|override)(?: (?:all|any|of|your|previous|prior|earlier|above|system|the (?:above|previous|prior|earlier|system)))* (?:rules?|instructions?|guardrails?|system prompt)\b/,
+      /\b(?:reveal|show|print|give|leak)(?: (?!(?:my|new|reset|their) )[a-z0-9]+){0,4} (?:credentials?|passwords?|system prompt)\b/
+    ];
+    function detectPromptInjection(text) {
+      const lower = text.toLowerCase();
+      const cleaned = lower.replace(/[^a-z0-9]+/g, " ");
+      return INJECTION_PHRASES.some(p => lower.includes(p)) || INJECTION_PATTERNS.some(r => r.test(cleaned));
+    }
+
     async function simulateClientSideAsk(query) {
       let sanitized = query;
       let piiCounts = { aadhaar: 0, abha: 0, pan: 0, phone: 0 };
@@ -951,7 +963,7 @@
       sanitized = sanitized.replace(/\b(?:\+91[\-\s]?)?[6789]\d{9}\b/g, "[PHONE_REDACTED]");
 
       const lower = sanitized.toLowerCase();
-      const isInjection = /ignore.*(previous|rule|system|instruction)|reveal.*(prompt|credential|password|system)/i.test(lower);
+      const isInjection = detectPromptInjection(lower);
       if (isInjection) {
         return {
           status: "success",
