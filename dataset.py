@@ -7,7 +7,7 @@
 # and ICU flags) so we can safely test PulseAI's triage engine anytime.
 # ==============================================================================
 
-import json, random
+import json, os, random
 from typing import Dict, List, Any
 
 # Fixed seed ensures the exact same 50 patients are generated every single run
@@ -69,7 +69,9 @@ def validate_dataset(records: List[Dict[str, Any]]) -> Dict[str, Any]:
 def save_dataset_to_file(filepath: str=None) -> List[Dict[str, Any]]:
     """Generate and write synthetic patient records to JSON on disk."""
     if filepath is None:
-        filepath = os.path.join(base_dir, 'data/patients.json')
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        filepath = os.path.join(base_dir, 'data', 'patients.json')
+    os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
     records = generate_patient_dataset()
     with open(filepath, 'w') as f:
         json.dump(records, f, indent=2)

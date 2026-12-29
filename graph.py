@@ -236,9 +236,11 @@ def rag_agent_node(state: AgentState) -> AgentState:
         reasoning.append(f'Node 3 (Clinical RAG): Top similarity {sim:.2f} < Fallback {FALLBACK_THRESHOLD}. Triggered humble out-of-scope fallback.')
     else:
         top_doc = results[0]
-        state['retrieved_docs'] = results
-        state['final_response'] = f"According to PulseAI Clinical Protocol ({top_doc['doc_id']} - {top_doc['title']}):\n\n{top_doc['content']}\n\nPlease let me know if you require further assistance regarding clinical admission or medical guidelines."
-        reasoning.append(f"Node 3 (Clinical RAG): Retrieved {top_doc['doc_id']} with similarity {top_doc['similarity']:.2f}")
+        full_doc = next((doc for doc in KB_DOCUMENTS if doc['doc_id'] == top_doc['doc_id']), None)
+        full_content = full_doc['content'] if full_doc else top_doc['content']
+        state['retrieved_docs'] = [{**top_doc, 'content': full_content}]
+        state['final_response'] = f"According to PulseAI Clinical Protocol ({top_doc['doc_id']} - {top_doc['title']}):\n\n{full_content}\n\nPlease let me know if you require further assistance regarding clinical admission or medical guidelines."
+        reasoning.append(f"Node 3 (Clinical RAG): Retrieved {top_doc['doc_id']} (full protocol) with similarity {top_doc['similarity']:.2f}")
     return state
 
 
